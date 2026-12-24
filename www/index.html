@@ -893,7 +893,7 @@
       </div>
     </div>
     <h1>Il tuo libro,<br>letto <em>ad alta voce</em>.</h1>
-    <p class="lead">Apri un PDF, un EPUB o un documento Word e Lettore lo legge ad alta voce con una voce italiana, frase per frase seguendo la punteggiatura. Ricorda dove ti sei fermato.</p>
+    <p class="lead">Apri un PDF, un EPUB o un documento Word (.docx) e Lettore lo legge ad alta voce con una voce italiana, frase per frase seguendo la punteggiatura. Ricorda dove ti sei fermato.</p>
     <div id="dropZone" role="button" tabindex="0" aria-label="Apri un libro: PDF, EPUB, DOCX, FB2 o TXT">
       <svg class="ico" width="40" height="40" aria-hidden="true"><use href="#i-libro"/></svg>
       <div class="dzT">
@@ -1023,7 +1023,7 @@
           <p class="nota">Quattro voci naturali in un unico pacchetto: dopo il download funzionano senza internet.</p>
           <p class="nota" id="vlPeso"></p>
           <p class="nota" id="vlAvviso"></p>
-          <p class="nota" id="vlLenta" hidden>Su questo telefono è un po' lenta: ogni tanto può esserci un'attesa.</p>
+          <p class="nota" id="vlLenta" hidden>Su questo telefono queste voci sono un po' lente: ogni tanto può esserci un'attesa.</p>
           <ul id="vlLista" role="list"></ul>
           <div id="vlAz">
             <button type="button" class="discreto" id="vlElimina" hidden>Elimina tutte le voci del Lettore</button>
@@ -1118,16 +1118,16 @@
     <div id="privList">
       <h2 class="opzTit">Privacy</h2>
       <p>Lettore non ha account né pubblicità. Chi l'ha fatto non riceve i tuoi libri né dati su di te.</p>
-      <p><b>I tuoi libri.</b> Si aprono sul tuo dispositivo e non vengono caricati da nessuna parte. Lì restano anche punto di lettura, segnalibri, note, pronunce, impostazioni e statistiche.</p>
-      <p><b>Le voci.</b> Legge la sintesi vocale del dispositivo o del browser. Le voci «con internet» mandano la frase da leggere a chi le fornisce (per esempio Google o Microsoft). Lettore può sceglierne una da solo se non ne trova una adatta senza internet.</p>
+      <p><b>I tuoi libri.</b> Si aprono sul tuo dispositivo e non vengono caricati da nessuna parte. Lettore salva sul dispositivo anche il punto di lettura, i segnalibri, le note, le pronunce, le impostazioni e le statistiche.</p>
+      <p><b>Le voci.</b> Legge la sintesi vocale del dispositivo o del browser. Le voci «con internet» mandano la frase da leggere, con le tue pronunce già applicate, a chi le fornisce (per esempio Google o Microsoft). Lettore può sceglierne una da solo se non ne trova una adatta senza internet.</p>
       <p><b>Le voci del Lettore</b> (nell'app). Se le scarichi, i file arrivano da GitHub, che vede l'indirizzo IP di chi scarica. Poi funzionano senza internet.</p>
       <p><b>Il sito.</b> Pagine e download stanno su GitHub Pages, che registra l'indirizzo IP dei visitatori. Lettore non usa cookie.</p>
-      <p><b>Copie di Android</b> (nell'app). Se il backup del telefono è attivo, può salvare impostazioni, titoli, piccole copertine, segnalibri con brevi estratti e statistiche. Quando passi i dati a un telefono nuovo, Android può copiare anche i libri aperti.</p>
-      <p><b>Notifica e auto</b> (nell'app). I comandi multimediali possono mostrare titolo, capitolo e copertina. Con Android Auto può comparire anche la frase che si sta leggendo.</p>
-      <p><b>Cancellare tutto.</b> Cancella i dati di questo sito nel browser, o i dati dell'app nelle impostazioni di Android.</p>
+      <p><b>Copie di Android</b> (nell'app). Se il backup del telefono è attivo, può salvare impostazioni, pronunce, titoli e nomi dei capitoli, piccole copertine, segnalibri con le tue note e brevi estratti, statistiche. Quando passi i dati a un telefono nuovo, Android può copiare anche i libri aperti.</p>
+      <p><b>Notifica, blocco schermo e auto.</b> I comandi multimediali possono mostrare titolo e copertina, anche nel browser. Nell'app possono mostrare anche il capitolo e, con Android Auto, la frase che si sta leggendo.</p>
+      <p><b>Cancellare i dati.</b> Cancella i dati di questo sito nel browser, o quelli dell'app nelle impostazioni di Android. Le copie di sicurezza che hai salvato altrove, per esempio su Drive o in una mail, vanno eliminate a parte.</p>
 
       <h2 class="opzTit">Licenze</h2>
-      <p>Lettore usa questi componenti liberi.</p>
+      <p>Lettore usa questi componenti, ognuno con la sua licenza.</p>
       <ul>
         <li><b>Literata</b> © 2017 The Literata Project Authors · SIL Open Font License 1.1</li>
         <li><b>pdf.js</b> © 2023 Mozilla Foundation · Apache 2.0</li>
@@ -1485,7 +1485,7 @@ function allineato(k){if(daAllineare.delete(k))salvaAllinea();}
 function inSospeso(p){
   const k=p?.chiave;
   if(!k||!daAllineare.has(k))return false;
-  if(p.playing||p.azione==="pos"||p.azione==="parola"){allineato(k);return false;} // lo si sta ascoltando: vince l'ascolto
+  if(p.playing||(p.azione==="pos"||p.azione==="parola")&&p.playing!==false){allineato(k);return false;} // lo si sta ascoltando: vince l'ascolto
   allinea(); return true;
 }
 let allineando=null, tentativi=0;
@@ -1500,7 +1500,7 @@ function allinea(){
       superato(p); // il passo del servizio può essere più avanti del nostro
       const k=p.chiave;
       daAllineare.forEach(x=>{if(x!==k)daAllineare.delete(x);}); salvaAllinea(); // il servizio ha in mano un libro solo
-      if(!daAllineare.has(k))return;
+      if(!daAllineare.has(k)||incerto(k))return;
       if(!p.playing){
         const a=await alNativo(k);
         if(!daAllineare.has(k))return; // intanto un comando dell'utente
@@ -1599,13 +1599,13 @@ if(CAP){ /* nell'APK le voci sono quelle del TTS di Android: le chiediamo al plu
       if(d.azione==="file"){arrivaFile(d);return;}
       if(inAvvio&&typeof d.chiave==="string"&&["stato","pos","errore","fine"].includes(d.azione))
         notiziaAvvio={...(notiziaAvvio?.chiave===d.chiave?notiziaAvvio:{}),chiave:d.chiave,passo:d.passo,
-          playing:d.azione==="pos"||d.azione!=="fine"&&!!d.playing, ...(d.azione!=="fine"&&d.i>=0?{i:d.i}:{})};
+          playing:d.azione!=="fine"&&(d.azione==="pos"?d.playing!==false:!!d.playing), ...(d.azione!=="fine"&&d.i>=0?{i:d.i}:{})};
       if(d.azione==="timer"){ // si è fermato da solo, a fine frase o a fine capitolo, qualunque libro leggesse
         if(d.annullato){timerDisdetto();return;} // Stop o «Chiudi»: niente conto, e niente da riproporre
         if(d.capitolo?sleepCap:sleepAt)timerFatto(true);
         return;
       }
-      if(["pos","stato","parola"].includes(d.azione)&&inSospeso(d))d={...d,i:undefined}; // vale lo stato, non il punto
+      if(["pos","stato","parola"].includes(d.azione)&&(inSospeso(d)||incerto(d.chiave??book?.key)))d={...d,i:undefined}; // vale lo stato, non il punto
       /* ogni evento dice di QUALE libro parla: se il servizio ha ancora in
          mano un altro libro (appena cambiato dalla libreria), le sue posizioni
          non devono finire sul libro aperto. Chiave assente = APK vecchio: vale. */
@@ -1743,9 +1743,9 @@ const VN_MOTIVI={
   lingua:"Google non offre ancora queste voci in italiano su questo telefono.",
   riprova:"Il servizio vocale di Google non risponde adesso. Riprova fra poco.",
   ritirata:"Google non la offre più.",
-  rete:"Non scaricata: controlla la connessione a internet e riprova.",
-  spazio:"Non scaricata: il telefono è quasi pieno. Libera un po' di spazio e riprova.",
-  scaricamento:"Non scaricata: il download si è interrotto. Riprova fra poco.",
+  rete:"Download non riuscito: controlla la connessione a internet e riprova.",
+  spazio:"Download non riuscito: il telefono è quasi pieno. Libera un po' di spazio e riprova.",
+  scaricamento:"Il download si è interrotto. Riprova fra poco.",
   programmato:"Google ha rinviato il download: collegati al Wi‑Fi, metti in carica il telefono e riprova.",
   nonvisibile:"Scaricata, ma il telefono non la fa ancora usare. Riavvialo e riprova; intanto resta la voce di prima.",
   altromotore:"Scaricata, ma il telefono usa un'altra sintesi vocale: in Impostazioni → Sintesi vocale scegli quella di Google, poi riprova."
@@ -1822,7 +1822,7 @@ function vnDescrivi(v){
   if(v.pacchetto&&VL_MOTIVI[v.motivo])return VL_MOTIVI[v.motivo];
   if(v.lettore&&v.stato!=="pronta"&&v.stato!=="inscaricamento")
     return VL_RIGA[v.motivo||v.stato]||VN_MOTIVI[v.motivo]||"Non disponibile. Scegli un'altra voce.";
-  if(v.stato==="inscaricamento")return v.motivo==="preparo"?"Scaricata, la preparo…"
+  if(v.stato==="inscaricamento")return v.motivo==="preparo"?"Download completato, preparo la voce…"
     :v.motivo==="sistema"?"Google la sta ancora scaricando."
     :v.motivo==="programmato"?"Google la scaricherà appena può, di solito col Wi‑Fi."
     :"Scarico…"+(v.percento>=0?" "+v.percento+"%":v.scaricati?" "+Math.round(v.scaricati/1048576)+" MB":"");
@@ -2215,7 +2215,10 @@ function setSleep(min,quiet){ // minuti, "cap" = alla fine del capitolo, 0 = spe
   sleepCap=min==="cap"; sleepMin=sleepCap?0:+min||0; sleepUltimo=null;
   ultimaScadenza=Date.now();
   sleepAt=sleepMin>0?Date.now()+sleepMin*60000:0;
-  if(CAP){try{CAP.LetturaService.timer(sleepCap?{minuti:0,fineCapitolo:true}:{minuti:sleepMin}).catch(()=>{});}catch(e){}}
+  if(CAP){
+    if(sleepCap)timerCapitolo();
+    else try{CAP.LetturaService.timer({minuti:sleepMin}).catch(()=>{});}catch(e){}
+  }
   sleepChip();
   if(!quiet)toast(sleepCap?"La lettura si fermerà da sola alla fine del capitolo."
     :sleepMin>0?"La lettura si fermerà da sola tra "+sleepMin+" minuti, a fine frase.":"Il timer è disattivato.");
@@ -2252,6 +2255,18 @@ function finiTimer(){
   const v=new Set(capitoli.filter(c=>c.i>0&&fineCapitoloA(c.i-1)).map(c=>c.i-1));
   if(sents.length)v.add(sents.length-1);
   return [...v];
+}
+/* Il servizio può avere in mano un testo senza confini (consegna di prima, Auto col libro salvato):
+   viaggiano col timer, contati nella SUA divisione. null = ha un altro libro */
+function finiPerServizio(){
+  if(!book||!sents.length||!(chiaveServizio?chiaveServizio===book.key:ponte||leggiConsegna()?.k===book.key))return null;
+  const f=finiTimer(), q=ponteVero(); if(!q)return f;
+  const n=q.raw?q.seg.n:q.n;
+  return [...new Set(f.map(u=>u+1<sents.length?aNativo(u+1)-1:n-1).filter(v=>v>=0&&v<n))];
+}
+function timerCapitolo(soloConfini){
+  const fini=finiPerServizio(); if(soloConfini&&!fini)return;
+  try{CAP.LetturaService.timer({minuti:0,fineCapitolo:true,...(fini?{fini}:{})}).catch(()=>{});}catch(e){}
 }
 function timSync(){
   const min=sleepAt>Date.now()?Math.max(1,Math.ceil((sleepAt-Date.now())/60000)):0, haCap=capitoli.length>0;
@@ -2638,6 +2653,8 @@ function leggiAncora(key){
   }catch(e){return null;}
 }
 function posNuda(key){try{return localStorage.getItem("lettore:pos:"+key);}catch(e){return null;}}
+/* c'è un'àncora ma il numero non è più il suo: l'ha scritto la 18.07.33, dopo di noi */
+function ancoraSuperata(key){try{return posNuda(key)!==null&&localStorage.getItem("lettore:anc:"+key)!==null&&!leggiAncora(key);}catch(e){return false;}}
 /* la frase del segnalibro nel libro appena impaginato; vecchi = i capoversi di prima, se il file è stato riletto */
 function ritrova(key,vecchi){
   const pos=+posNuda(key)||0;
@@ -2744,7 +2761,7 @@ function divisioneAltra(key){
   return altro.q;
 }
 async function segnaAltro(key,i){
-  if(!key||!(i>=0)||(book&&book.key===key)||daAllineare.has(key)||!recenti().some(r=>r.key===key))return false;
+  if(!key||!(i>=0)||(book&&book.key===key)||daAllineare.has(key)||incerto(key)||!recenti().some(r=>r.key===key))return false;
   const prima=passi.get(key), q=await divisioneAltra(key);
   if(prima!==passi.get(key))return false; // durante la lettura da IndexedDB è arrivato un salto
   if(!q||i>=q.seg.n||(book&&book.key===key))return false;
@@ -2757,11 +2774,25 @@ async function segnaAltro(key,i){
 }
 
 /* Un numero senza àncora è contato come nella 18.07.33: lo si riporta al testo del libro */
-async function ancoraV1(key,pos){
-  const b=await idbReq("readonly",st=>st.get(key)).catch(()=>null);
+function ancoraDa(b,pos){
   if(!b||!Array.isArray(b.pars))return null;
   const T=tabellaV1(b.pars);
   return pos<T.n?{v:1,i:pos,n:T.n,p:T.p[pos],o:T.o[pos],s:frammento(b.pars,T.p[pos],T.o[pos])}:null;
+}
+const ancoraV1=async(key,pos)=>ancoraDa(await idbReq("readonly",st=>st.get(key)).catch(()=>null),pos);
+/* Prima di buttare il testo di un libro che esce dallo scaffale: se il suo numero è ancora quello
+   della 18.07.33, quel testo è l'unica cosa che sa che cosa conta, e l'àncora va salvata adesso.
+   false = il testo resta in memoria */
+async function puoUscire(key){
+  /* il servizio ha in mano questo libro e non ha ricevuto frasi nostre: per tradurre il suo punto serve il testo */
+  if(CAP&&chiaveServizio===key&&leggiConsegna()?.k!==key)return false;
+  const pos=+posNuda(key)||0;
+  if(!(pos>0)||leggiAncora(key))return true;
+  let b; try{b=await idbReq("readonly",st=>st.get(key));}catch(e){return false;}
+  const a=ancoraDa(b,pos);
+  if(!a||+posNuda(key)!==pos||leggiAncora(key))return true;
+  if(CAP)consegnaDi(key); // una consegna superata dalla versione vecchia non deve tornare buona
+  return scriviSegno(key,pos,a)&&leggiAncora(key)?.s===a.s;
 }
 /* il punto salvato di key, contato come lo conta il servizio */
 async function alNativo(key){
@@ -4619,7 +4650,8 @@ function idb(){
 function idbReq(mode,fn){
   return idb().then(db=>new Promise((res,rej)=>{
     const tx=db.transaction("books",mode);
-    const q=fn(tx.objectStore("books"));
+    let q; try{q=fn(tx.objectStore("books"));}
+    catch(e){try{tx.abort();}catch(x){} throw e;} // le cancellazioni già in coda non devono passare da sole
     let val;
     q.onsuccess=()=>{val=q.result;};
     tx.oncomplete=()=>res(val);
@@ -4669,27 +4701,53 @@ function copertinaPiccola(b){
 }
 /* chi esce dallo scaffale quando entra un libro (l ha già il nuovo in cima) */
 const oltre=l=>l.splice(Math.max(maxLibri,recenti().length));
-function touchRecenti(b,frasi,tolti){ // tolti = già cancellati dalla memoria insieme al salvataggio
-  const l=recenti().filter(r=>r.key!==b.key&&!tolti?.some(d=>d.key===r.key));
-  l.unshift({key:b.key,name:b.name,numPages:b.numPages||0,frasi:frasi||0,quando:Date.now(),cover:copertinaPiccola(b)});
-  const via=tolti||oltre(l);
-  if(!tolti)via.forEach(d=>{idbReq("readwrite",st=>st.delete(d.key)).catch(()=>{});});
-  saveRecenti(l); renderRecenti(); misuraSpazio();
+/* scrive l'indice con b in cima e senza via; false = non si è potuto salvare. «senza» (libro noto,
+   testo mancante) resta finché il testo non è salvato davvero */
+function indicizza(b,frasi,via,salvato){
+  const era=recenti().find(r=>r.key===b.key);
+  const l=recenti().filter(r=>r.key!==b.key&&!via.some(d=>d.key===r.key));
+  l.unshift({key:b.key,name:b.name,numPages:b.numPages||0,frasi:frasi||0,quando:Date.now(),cover:copertinaPiccola(b),
+    ...(era?.senza&&!salvato?{senza:true}:{})});
+  return saveRecenti(l);
+}
+function diciTolti(via){
+  renderRecenti(); misuraSpazio();
   if(via.length){
     const nomi=via.map(d=>"«"+pulisciNome(d.name)+"»").join(", ");
     toast("Libreria piena: ho tolto "+nomi+(via.length>1?", i libri aperti":", il libro aperto")+" meno di recente. Il segnalibro resta: riaprendo il file riprendi da lì.",8000);
   }
 }
-/* Libro nuovo dentro e vecchi fuori nella STESSA transazione, l'indice solo a cose fatte: a
-   memoria piena non si perde un libro buono per elencarne uno che non c'è. */
+const esceDa=b=>oltre([b,...recenti().filter(r=>r.key!==b.key)]);
+function touchRecenti(b,frasi){
+  const via=esceDa(b);
+  if(!indicizza(b,frasi,via))return; // l'indice di prima resta: non si butta niente
+  diciTolti(via);
+  via.forEach(async d=>{ // se intanto è stato riaperto, il suo testo non si tocca
+    if(await puoUscire(d.key)&&!recenti().some(r=>r.key===d.key))idbReq("readwrite",st=>st.delete(d.key)).catch(()=>{});
+  });
+}
+/* Libro nuovo dentro e vecchi fuori nella STESSA transazione. L'indice si scrive prima: se non si
+   salva, in memoria non si tocca niente; se poi fallisce la transazione, l'indice torna com'era:
+   a memoria piena non si perde un libro buono per elencarne uno che non c'è. */
 async function salvaLibro(b,frasi){
-  const via=oltre([b,...recenti().filter(r=>r.key!==b.key)]);
-  try{await idbReq("readwrite",st=>{via.forEach(d=>st.delete(d.key)); return st.put(b,b.key);});}
-  catch(e){ // se c'era già, in memoria resta la copia di prima
-    if(recenti().some(r=>r.key===b.key))touchRecenti(b,frasi);
+  const c=recenti().find(r=>r.key===b.key);
+  /* il segnalibro non si è potuto aggiornare e conta ancora sul testo di prima: non va sostituito */
+  if(c&&!c.senza&&+posNuda(b.key)>0&&!leggiAncora(b.key))return false;
+  const via=esceDa(b), butta=[];
+  for(const d of via)if(await puoUscire(d.key))butta.push(d);
+  const dove=recenti().findIndex(r=>r.key===b.key), voce=recenti()[dove];
+  if(!indicizza(b,frasi,via,true))return false;
+  try{await idbReq("readwrite",st=>{butta.forEach(d=>st.delete(d.key)); return st.put(b,b.key);});}
+  catch(e){
+    const l=recenti().filter(r=>r.key!==b.key);
+    if(voce)l.splice(dove,0,voce);
+    via.forEach(d=>{if(!l.some(r=>r.key===d.key))l.push(d);});
+    saveRecenti(l);
+    if(voce)touchRecenti(b,frasi); // se c'era già, in memoria resta la copia di prima
+    else renderRecenti();
     return false;
   }
-  touchRecenti(b,frasi,via);
+  diciTolti(via);
   return true;
 }
 async function cacheBook(b){
@@ -4781,22 +4839,23 @@ function renderRecenti(){
       const lista=recenti(), dove=lista.findIndex(x=>x.key===r.key), voce=lista[dove];
       const posVecchia=posNuda(r.key); let ancVecchia=null; try{ancVecchia=localStorage.getItem("lettore:anc:"+r.key);}catch(e){}
       const salvato=idbReq("readonly",st=>st.get(r.key)).catch(()=>null);
-      saveRecenti(lista.filter(x=>x.key!==r.key));
+      if(!saveRecenti(lista.filter(x=>x.key!==r.key))){toast("Non riesco ad aggiornare la libreria: «"+nome+"» resta dov'era.",6000);return;}
       idbReq("readwrite",st=>st.delete(r.key)).catch(()=>{});
       try{localStorage.removeItem("lettore:pos:"+r.key);localStorage.removeItem("lettore:anc:"+r.key);}catch(e){}
       renderRecenti();
       toast("«"+nome+"» tolto dalla libreria.",6000,{testo:"Annulla",fn:async()=>{
         const rec=await salvato;
-        if(rec)await cacheBook(rec);
+        const testo=!!rec&&await cacheBook(rec);
         const l2=recenti().filter(x=>x.key!==r.key);
-        if(voce)l2.splice(Math.max(0,Math.min(dove,l2.length)),0,voce);
-        saveRecenti(l2);
+        if(voce)l2.splice(Math.max(0,Math.min(dove,l2.length)),0,testo?voce:{...voce,senza:true});
+        const elencato=saveRecenti(l2);
         if(posNuda(r.key)===null)try{ // se intanto si è letto ancora, vale il segnalibro nuovo
           if(posVecchia!==null)localStorage.setItem("lettore:pos:"+r.key,posVecchia);
           if(ancVecchia!==null)localStorage.setItem("lettore:anc:"+r.key,ancVecchia);
         }catch(e){}
         renderRecenti();
-        toast("«"+nome+"» è di nuovo nella libreria.");
+        toast(!elencato?"Non riesco a rimettere «"+nome+"» nella libreria: riapri il file, il segnalibro resta."
+          :testo?"«"+nome+"» è di nuovo nella libreria.":"«"+nome+"» è tornato, ma il testo non si è potuto salvare: scegli di nuovo il file.",testo&&elencato?undefined:8000);
       }});
     });
     list.appendChild(d);
@@ -5160,7 +5219,7 @@ async function openBook(b,{announce,daNativo:dalServizio,daFile,nativa=-1,avvio}
       const v=await prendi(b.key); vecchi=v&&Array.isArray(v.pars)&&v.pars.length?v.pars:null;
       /* File riletto prima che il servizio abbia ricevuto il testo nuovo (18.07.33, che non
          lasciava consegne): l'estrazione di prima resta col libro finché un play() non è accettato */
-      if(CAP&&vecchi&&!cons){const p=leggiAncora(b.key)&&v.prima||vecchi; if(!stessiTesti(p,b.pars))b.prima=p;}
+      if(CAP&&vecchi&&!cons){const p=!ancoraSuperata(b.key)&&v.prima||vecchi; if(!stessiTesti(p,b.pars))b.prima=p;}
     }
     if(cons&&cons.k===b.key){const v=await prendi(CONSEGNA); testi=stessaConsegna(v,cons)&&v.testi||null;}
     if(mia!==apertura)return false; // nel frattempo è stato scelto un altro libro
@@ -5182,8 +5241,9 @@ async function openBook(b,{announce,daNativo:dalServizio,daFile,nativa=-1,avvio}
       artwork:book.cover?[{src:book.cover,sizes:"320x480",type:book.cover.slice(5,book.cover.indexOf(";"))}]:[],
     });}catch(e){}
   }
-  /* un numero senza àncora: ha letto di nuovo la versione vecchia, col testo già aggiornato */
-  if(book.prima&&posNuda(book.key)!==null&&!leggiAncora(book.key))delete book.prima;
+  /* ha letto di nuovo la versione vecchia, col testo già aggiornato. Al primo avvio da un file
+     l'àncora invece non c'è ancora: la divisione di prima, appena tenuta, serve agli avvii dopo */
+  if(!daFile&&book.prima&&ancoraSuperata(book.key))delete book.prima;
   let saved=ritrova(book.key,vecchi);
   if(typeof nativa==="function")nativa=nativa(); // all'avvio: il punto com'è dopo l'ultima attesa
   preparaPonte(cons,testi,vecchi,nativa>=0);
@@ -5193,6 +5253,7 @@ async function openBook(b,{announce,daNativo:dalServizio,daFile,nativa=-1,avvio}
   setIndex(Math.min(saved,sents.length-1),{scroll:true,daNativo:!!dalServizio,apertura:true,mosso:prima!==saved});
   if(announce&&saved>0)toast("Riprendo da dove eri rimasto"+(sents[idx].page?" — pagina "+sents[idx].page:"")+".");
   if(!daFile)touchRecenti(book,sents.length); // un file nuovo entra in libreria solo quando è salvato
+  if(CAP&&sleepCap&&!avvio)timerCapitolo(true); // scelto mentre era a schermo altro: ora i confini si sanno
   /* copertina mancante, oppure disegnata quando il nome era ancora "sporco"
      (coverGen===false = copertina vera del libro: quella non si tocca) */
   if(!b.cover||(b.coverGen!==false&&nomeVecchio!==b.name)){
@@ -5324,7 +5385,7 @@ async function handleFile(file){
     }
     toast(err&&err.name==="PasswordException"?"Non riesco ad aprire questo file: è protetto da password."
       :err&&err.name==="DRM"?"Questo EPUB sembra protetto. Prova ad aprirlo con l'app indicata dal venditore."
-      :err&&err.name==="ZIP64"?"Non riesco ad aprire questo file: è un archivio di tipo ZIP64, che Lettore non apre. Riesportalo (per esempio con Calibre) e riprova."
+      :err&&err.name==="ZIP64"?"Lettore non apre questo tipo di archivio (ZIP64). Esporta di nuovo il libro, per esempio con Calibre, e riprova."
       :err&&err.name==="LimiteZip"?err.message
       :"Non riesco ad aprire questo file. Riprova o prova con un altro formato.",6500);
   }
@@ -5382,6 +5443,7 @@ function setIndex(i,opts){
      (l'eco faceva ricominciare la frase in corso). */
   if(CAP&&!playing&&!(opts&&opts.daNativo)&&book){
     const k=book.key;
+    if(incerto(k))saltiInVolo=true;
     try{CAP.LetturaService.salta({a:aNativo(idx),leggi:false,chiave:k,passo:prossimoPasso(k)}).then(()=>allineato(k),()=>{});}catch(e){}
   }
 }
@@ -5550,6 +5612,10 @@ function pacchettoVoce(){
 }
 let consegnata=""; // chiave e versione dell'ultimo libro consegnato in questa sessione
 let inVolo=0, ponteAccettato=null; // consegne senza risposta, e il ponte da rimettere se vengono rifiutate
+let voloK="", passoAccettato=0, saltiInVolo=false;
+/* finché il play non è accettato non si sa con quale divisione parli un punto di quel libro: il
+   suo numero non si legge. I salti partono coi nostri; rifiutato il play, si rimandano tradotti */
+const incerto=k=>inVolo>0&&k===voloK&&!!ponteAccettato;
 function consegnaLibro(suo){
   const dolce=avviaDolce; avviaDolce=false;
   const L=CAP.LetturaService, da=idx, {dati,versione}=pacchettoVoce(), mio=consegnaLibro._n=(consegnaLibro._n||0)+1;
@@ -5558,15 +5624,24 @@ function consegnaLibro(suo){
     const k=book?book.key:"", libro=book, frasi=sents, c=libro&&{k,v:DIVISORE,n:sents.length,f:firma};
     consegnata=sigla;
     /* da qui eventi col passo nuovo parlano la nostra divisione; se il servizio rifiuta si torna indietro */
-    if(!inVolo++)ponteAccettato=ponte;
+    if(!inVolo||voloK!==k){ponteAccettato=ponte; passoAccettato=passi.get(k)||0; saltiInVolo=false;}
+    inVolo++; voloK=k;
     ponte=null; altro=null;
-    const prima=passi.get(k)||0, p=prossimoPasso(k);
+    const p=prossimoPasso(k);
     const rifiutata=()=>{
       inVolo--;
-      if(passi.get(k)===p)passi.set(k,prima); // non è cambiato niente: valgono ancora le notizie di prima
+      if(passi.get(k)===p)passi.set(k,passoAccettato); // non è cambiato niente: valgono ancora le notizie di prima
+      /* il servizio ha ancora il testo di prima: la sua traduzione torna anche se intanto è partito un altro comando */
+      if(!inVolo){
+        consegnata="";
+        if(book===libro){
+          ponte=ponteAccettato;
+          if(sleepCap)timerCapitolo(true); // un timer scelto intanto portava i confini del testo rifiutato
+          if(saltiInVolo){saltiInVolo=false; L.salta({a:aNativo(idx),leggi:false,chiave:k,passo:prossimoPasso(k)}).catch(()=>{});}
+        }
+      }
       if(mio!==consegnaLibro._n)return;
       consegnata=""; chiaveServizio=null;
-      if(book===libro)ponte=ponteAccettato;
       if(playing){playing=false; mosse++; updatePlayBtn(); ripristinaParola(); toast(GUAI.avvio,8000);}
     };
     L.play({
@@ -5583,6 +5658,7 @@ function consegnaLibro(suo){
       if(r&&r.ok===false){rifiutata();return;} // gli APK di prima non rispondono niente: vale come accettata
       inVolo--; allineato(k);
       if(c)registraConsegna(c,frasi,libro);
+      passoAccettato=p; if(book===libro)ponteAccettato=ponte;
     },rifiutata);
   };
   if(!book||suo!==book.key||consegnata!==sigla||ponteVero()||typeof L.riprendi!=="function"){manda();return;}
@@ -5616,7 +5692,7 @@ function setPlaying(on){
         consegnaLibro(suo);
         /* Solo sui vecchi APK: riarmare coi minuti residui perderebbe la durata originale. */
         if(!timerNativo&&sleepAt>Date.now())CAP.LetturaService.timer({minuti:(sleepAt-Date.now())/60000,...(sleepMin>0?{di:sleepMin}:{})}).catch(()=>{});
-        else if(!timerNativo&&sleepCap)CAP.LetturaService.timer({minuti:0,fineCapitolo:true}).catch(()=>{});
+        else if(!timerNativo&&sleepCap)timerCapitolo();
       }else{
         /* SEMPRE: il servizio può star leggendo anche senza un play partito da
            qui (avviato da Android Auto, o Activity ricreata). A servizio spento
@@ -6280,6 +6356,7 @@ function speak(i,daVoce){
     if(ponteVero()||(chiaveServizio!==null&&chiaveServizio!==book.key))setPlaying(true);
     else try{
       const k=book.key;
+      if(incerto(k))saltiInVolo=true;
       CAP.LetturaService.salta({a:i,rate:rate,leggi:true,chiave:k,passo:prossimoPasso(k)})
         .then(r=>{allineato(k); if(r&&r.ok===false&&my===seq&&playing)setPlaying(true);}) // non ha (più) questo libro: glielo si consegna
         .catch(()=>{});
@@ -6358,7 +6435,7 @@ document.addEventListener("visibilitychange",()=>{
         /* risposta arrivata DOPO un tocco dell'utente: è già vecchia, non
            sovrascrivere l'icona appena impostata (il nativo confermerà da sé) */
         if(mosse!==visto||superato(p)||(!Number.isInteger(p?.passo)&&Date.now()-(setPlaying._quando||0)<2500))return;
-        const i=!inSospeso(p)&&p&&p.chiave===book.key&&typeof p.i==="number"?daNativo(p.i,idx):-1;
+        const i=!inSospeso(p)&&p&&!incerto(p.chiave)&&p.chiave===book.key&&typeof p.i==="number"?daNativo(p.i,idx):-1;
         if(p&&typeof p.chiave==="string"){
           chiaveServizio=p.chiave;
           if(p.chiave&&p.chiave!==book.key){ // si sente (o no) un altro libro: ⏸ lo ferma, e il suo segnalibro si aggiorna
@@ -7263,7 +7340,7 @@ async function accogliFile(d){
     if(p&&mosse===visto&&!superato(p)){
       if(tc===timerCambi)timerDaServizio(p);
       quale=p.playing&&p.chiave||"";
-      const vecchio=inSospeso(p); // ha ancora il punto di prima del ripristino
+      const vecchio=inSospeso(p)||incerto(p.chiave); // punto di prima del ripristino, o di una consegna senza risposta
       if(!vecchio&&book&&p.chiave===book.key&&p.i>=0){const i=daNativo(p.i,idx); if(i>=0&&i<sents.length&&i!==idx)setIndex(i,{daNativo:true});}
       else if(!vecchio&&p.chiave&&p.i>=0)await segnaAltro(p.chiave,p.i);
     }
@@ -7374,6 +7451,7 @@ async function fileAllAvvio(entro){
       if(dalNativo&&sleepCap&&!capitoli.length)setSleep(0,true);
       if(p&&typeof p.chiave==="string"){
         chiaveServizio=p.chiave;
+        if(dalNativo&&sleepCap)timerCapitolo(true);
         if(p.chiave!==b.key){
           segnaAltro(p.chiave,p.i).then(si=>{if(si)renderRecenti();});
           if(p.playing&&p.chiave){playing=true;updatePlayBtn();} // si sente un altro libro: ⏸ deve fermarlo
