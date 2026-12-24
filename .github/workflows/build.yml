@@ -70,7 +70,7 @@ jobs:
         # lavoro rilanciato a mano). Il tag va sul commit compilato, non sulla punta di main che
         # intanto può essere andata avanti; se esiste già altrove non si pubblica.
         run: |
-          punta() { r=$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}"); printf '%s\n' "$r" | tail -1 | cut -f1; }
+          punta() { r=$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}") || return 1; printf '%s\n' "$r" | tail -1 | cut -f1; }
           gia=$(punta)
           if [ -n "$gia" ] && [ "$gia" != "$GITHUB_SHA" ]; then echo "il tag $TAG esiste già e punta a $gia"; exit 1; fi
           ultima=$(gh release list --limit 1000 --exclude-drafts --exclude-pre-releases --json tagName --jq '[.[].tagName | select(test("^build-[0-9]+$")) | ltrimstr("build-") | tonumber] | max // 0')
