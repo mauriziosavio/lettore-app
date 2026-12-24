@@ -20,11 +20,14 @@ import com.getcapacitor.WebViewListener;
 
 public class MainActivity extends BridgeActivity {
     private boolean rendererMorto = false;
+    private boolean rinata = false; // Activity ricreata da Android: l'intent è quello di allora
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(LetturaServicePlugin.class);
+        rinata = savedInstanceState != null;
         super.onCreate(savedInstanceState);
+        rinata = false; // da qui in poi le richieste sono nuove
         /* Se il sistema uccide il renderer del WebView (libro enorme, memoria scarsa) senza
            nessuno che risponda "ci penso io" cade l'intero processo, voce compresa. La
            lettura è nativa e può continuare: la pagina si rifà quando l'app torna in vista. */
@@ -108,6 +111,7 @@ public class MainActivity extends BridgeActivity {
         try {
             if (i == null || !MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH.equals(i.getAction())) return;
             if ((i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return; // riaperta dalle recenti
+            if (rinata) return; // già eseguita prima che il processo morisse: la voce non parte da sola
             i.setAction(Intent.ACTION_MAIN); // una volta sola: l'intent torna a ogni ricreazione dell'Activity
             ContextCompat.startForegroundService(this, new Intent(this, ReadingService.class)
                 .setAction(ReadingService.AZ_CERCA)

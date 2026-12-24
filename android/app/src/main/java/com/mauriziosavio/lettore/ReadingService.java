@@ -142,7 +142,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
         @Override public void onReceive(Context c, Intent i) {
             try {
                 if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(i.getAction())
-                        && (regia.suona() || regia.attesaFocus())) main.post(ReadingService.this::pausa);
+                        && (regia.suona() || regia.attesaFocus() || inRipresa)) main.post(ReadingService.this::pausa);
             } catch (Throwable ignored) { }
         }
     };
@@ -563,9 +563,15 @@ public class ReadingService extends MediaBrowserServiceCompat {
         try {
             boolean nuova;
             String chiavePrima = chiave;
-            if (!regia.haLibro()) { // servizio nato a freddo: la copertina su disco è del libro salvato
-                try { chiavePrima = getSharedPreferences("lettura", MODE_PRIVATE).getString("chiave", ""); }
-                catch (Throwable ignored) { }
+            boolean eraFinito = regia.finito();
+            int posEra = regia.pos();
+            if (!regia.haLibro()) { // servizio nato a freddo: copertina, segnalibro e "finito" sono quelli salvati
+                try {
+                    SharedPreferences p = getSharedPreferences("lettura", MODE_PRIVATE);
+                    chiavePrima = p.getString("chiave", "");
+                    eraFinito = p.getBoolean("finito", false);
+                    posEra = p.getInt("pos", -1);
+                } catch (Throwable ignored) { }
             }
             boolean senzaCopertina = false, fermo = false;
             boolean viaCopertina = false;
@@ -574,8 +580,8 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 if (nuova) {
                     fermo = qFermo;
                     qFermo = false;
-                    boolean stesso = regia.haLibro() && chiave.equals(qChiave);
-                    regia.carica(qFrasi, qPause, Regole.daDove(qDa, stesso, regia.finito(), regia.pos()), qRate);
+                    boolean stesso = qChiave != null && !qChiave.isEmpty() && qChiave.equals(chiavePrima);
+                    regia.carica(qFrasi, qPause, Regole.daDove(qDa, stesso, eraFinito, posEra), qRate);
                     versione = qVersione;
                     if (!stesso) posPrima = -1;
                     pagine = qPagine; pause = qPause;

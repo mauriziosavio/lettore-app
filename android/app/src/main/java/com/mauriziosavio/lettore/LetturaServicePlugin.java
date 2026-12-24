@@ -172,8 +172,12 @@ public class LetturaServicePlugin extends Plugin {
 
     /** Un guasto da mostrare: {azione:"errore", motivo, i, playing, chiave}. motivo: "motore" |
      *  "voce" | "muto" | "focus" (vedi {@link Regia}) | "libro" (niente da riprendere): lettura
-     *  in pausa; "lingua" (il motore non ha l'italiano): playing=true, si legge lo stesso. */
+     *  in pausa, senza i e senza chiave; "lingua" (il motore non ha l'italiano): playing=true, si
+     *  legge lo stesso. */
     static void emitErrore(String motivo, int i, boolean playing) {
+        /* "libro" = nel servizio non c'è nessun libro: niente chiave, o la pagina con un libro aperto
+           lo prenderebbe per l'avviso di un altro e non direbbe nulla */
+        String chiave = "libro".equals(motivo) ? null : ReadingService.chiaveCorrente();
         try {
             LetturaServicePlugin p = instance;
             if (p != null) {
@@ -182,7 +186,7 @@ public class LetturaServicePlugin extends Plugin {
                 o.put("motivo", motivo);
                 if (i >= 0) o.put("i", i);
                 o.put("playing", playing);
-                o.put("chiave", ReadingService.chiaveCorrente());
+                if (chiave != null) o.put("chiave", chiave);
                 p.notifyListeners("mediaAction", o);
             }
         } catch (Throwable ignored) { }

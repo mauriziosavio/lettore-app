@@ -5,6 +5,12 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Una pubblicazione per volta, in ordine, e quella in corso non si interrompe mai. Se ne arrivano
+# altre, aspetta solo l'ultima (che contiene anche le precedenti).
+concurrency:
+  group: pubblica-apk
+  cancel-in-progress: false
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -45,9 +51,16 @@ jobs:
       - name: Pubblica release
         env:
           GH_TOKEN: ${{ github.token }}
+          RAMO: ${{ github.ref }}
+        # «latest» è l'APK che scaricano tutti: mai a una build più vecchia di quelle già uscite (un
+        # lavoro rilanciato a mano) né a un ramo diverso da main
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk lettore.apk
+          ultima=$(gh release list --limit 1000 --json tagName --jq '[.[].tagName | select(test("^build-[0-9]+$")) | ltrimstr("build-") | tonumber] | max // 0')
+          latest=false
+          if [ "$RAMO" = refs/heads/main ] && [ "${{ github.run_number }}" -gt "$ultima" ]; then latest=true; fi
+          echo "ultima pubblicata: $ultima, questa: ${{ github.run_number }}, latest: $latest"
           gh release create "build-${{ github.run_number }}" lettore.apk \
-            --latest \
+            --latest=$latest \
             --title "Lettore APK (build ${{ github.run_number }})" \
             --notes "Compilazione automatica dal commit ${{ github.sha }}"
