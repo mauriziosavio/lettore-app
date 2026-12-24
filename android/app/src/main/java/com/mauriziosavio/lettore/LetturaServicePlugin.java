@@ -270,17 +270,19 @@ public class LetturaServicePlugin extends Plugin {
             for (int i = 0; capoversi != null && i < capoversi.length; i++) capoversi[i] = cv.getInt(i);
             // capitoli per l'indice sfogliabile di Android Auto: [{i, t, p}]
             List<String> capT = new ArrayList<>();
-            int[] capI = new int[0], capP = new int[0];
+            int[] capI = new int[0], capP = new int[0], capF = null;
             try {
                 JSArray ca = call.getArray("capitoli");
                 if (ca != null) {
                     capI = new int[ca.length()];
                     capP = new int[ca.length()];
+                    capF = new int[ca.length()];
                     for (int i = 0; i < ca.length(); i++) {
                         org.json.JSONObject x = ca.getJSONObject(i);
                         capT.add(x.optString("t", "Capitolo " + (i + 1)));
                         capI[i] = x.optInt("i", 0);
                         capP[i] = x.optInt("p", 0);
+                        capF[i] = x.optInt("f", -1); // ultima frase del capitolo, per il timer
                     }
                 }
             } catch (Throwable ignored) { }
@@ -302,7 +304,7 @@ public class LetturaServicePlugin extends Plugin {
                 call.getString("chiave", ""),
                 call.getString("versione", ""),
                 capT, capI, capP, copertina, capoversi,
-                Boolean.TRUE.equals(call.getBoolean("dolce", false)), passo(call));
+                Boolean.TRUE.equals(call.getBoolean("dolce", false)), passo(call), capF);
         } catch (Throwable ignored) { }
         call.resolve();
     }
@@ -428,7 +430,7 @@ public class LetturaServicePlugin extends Plugin {
     /** Il libro arrivato con «Apri con» o «Condividi», per la pagina che si apre adesso:
      *  {id, stato:"copio"|"pronto"|"errore"|"nessuno", nome, tipo, size, percorso, motivo}. percorso
      *  si legge con fetch(Capacitor.convertFileSrc(percorso)). motivo: "grande" | "spazio" | "permesso" |
-     *  "vuoto" | "sparito" | "lettura" | "niente". A pagina aperta lo stesso oggetto arriva con
+     *  "vuoto" | "sparito" | "lettura" | "incompleto" (arrivato solo in parte) | "niente". A pagina aperta lo stesso oggetto arriva con
      *  l'evento {azione:"file", …} (copio: solo se la copia dura più di mezzo secondo). */
     @PluginMethod
     public void fileInArrivo(PluginCall call) {
@@ -446,23 +448,9 @@ public class LetturaServicePlugin extends Plugin {
      *  così ripristinare due volte non raddoppia nulla. */
     @PluginMethod
     public void unisciStat(PluginCall call) {
-        main.post(() -> {
-            try {
-                android.content.SharedPreferences p =
-                    getContext().getSharedPreferences("lettura", android.content.Context.MODE_PRIVATE);
-                String oggi = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
-                long og = oggi.equals(p.getString("statGiorno", "")) ? p.getLong("statOggi", 0) : 0;
-                // Come stats(), sul thread che versa la sessione: nessun versamento a metà conto.
-                long extra = ReadingService.statSessioneCorrente();
-                p.edit()
-                    .putLong("statTot", Regole.unisciSecondi(p.getLong("statTot", 0), call.getDouble("totale", 0.0).longValue(), extra))
-                    .putInt("statLibri", Math.max(p.getInt("statLibri", 0), call.getInt("libri", 0)))
-                    .putString("statGiorno", oggi)
-                    .putLong("statOggi", Regole.unisciSecondi(og, call.getDouble("oggi", 0.0).longValue(), extra))
-                    .apply();
-            } catch (Throwable ignored) { }
-            call.resolve();
-        });
+        // non sulla coda di questa Activity: chiusa lei, il ripristino si perderebbe
+        ReadingService.unisciStat(getContext(), call.getDouble("totale", 0.0).longValue(),
+            call.getInt("libri", 0), call.getDouble("oggi", 0.0).longValue(), call::resolve);
     }
 
     /* ---- copia di sicurezza: Android chiede dove metterla ---- */
@@ -538,18 +526,17 @@ public class LetturaServicePlugin extends Plugin {
         call.resolve(o);
     }
 
-    /** Timer di spegnimento: {minuti} (anche frazionari); 0 = annulla. {fineCapitolo:true} = alla
-     *  fine del capitolo in cui si è (minuti non conta). In tutti e due i casi la frase
-     *  cominciata si finisce. */
+    /** Timer di spegnimento: {minuti} (anche frazionari); 0 = annulla. {minuti, di} = la pagina
+     *  rimette in pari un timer già in corso: di = i minuti scelti allora (senza, è una scelta
+     *  nuova). {fineCapitolo:true} = alla fine del capitolo in cui si è (minuti non conta; i
+     *  capitoli di play() possono dire la loro ultima frase in "f"). In tutti e due i casi la
+     *  frase cominciata si finisce. */
     @PluginMethod
     public void timer(PluginCall call) {
-        main.post(() -> {
-            try {
-                ReadingService.timerStatico(getContext(), call.getDouble("minuti", 0.0),
-                    Boolean.TRUE.equals(call.getBoolean("fineCapitolo", false)));
-            } catch (Throwable ignored) { }
-            call.resolve();
-        });
+        // non sulla coda di questa Activity (vedi unisciStat)
+        ReadingService.timerStatico(getContext(), call.getDouble("minuti", 0.0),
+            Boolean.TRUE.equals(call.getBoolean("fineCapitolo", false)),
+            call.getDouble("di", 0.0), call::resolve);
     }
 
     /** Elenco delle voci italiane: {voci:[{nome, etichetta, predefinita, quality, latency,
@@ -642,13 +629,13 @@ public class LetturaServicePlugin extends Plugin {
         comandoLettore(call, true);
     }
 
-    private static final Regole.Scaricamento scaricamento = new Regole.Scaricamento();
-
+    /** {ok} è quello che la voce ha deciso nel momento stesso del comando: niente copia dello
+     *  stato tenuta qui, che fra un evento e l'altro direbbe il falso. */
     private void comandoLettore(PluginCall call, boolean annulla) {
         boolean ok = false;
         try {
             PonteLettore p = PonteLettore.di(getContext());
-            ok = annulla ? scaricamento.esegui(true, p::annulla) : scaricamento.esegui(false, p::scarica);
+            ok = annulla ? p.annulla() : p.scarica();
         } catch (Throwable ignored) { }
         JSObject o = new JSObject();
         o.put("ok", ok);
@@ -669,8 +656,6 @@ public class LetturaServicePlugin extends Plugin {
 
     static void emitVoce(JSObject o) {
         try {
-            if (VociLettore.PACCHETTO.equals(o.optString("id")) && "scaricamento".equals(o.optString("azione")))
-                scaricamento.notizia(o.optString("stato"), o.optString("motivo"), o.has("percento"));
             LetturaServicePlugin p = instance;
             if (p != null) p.main.post(() -> {
                 // Il file può essere stato superato o già preso tramite fileInArrivo.

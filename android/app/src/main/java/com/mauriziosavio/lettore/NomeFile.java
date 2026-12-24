@@ -29,7 +29,17 @@ final class NomeFile {
     /** Il selettore può tornare in una nuova Activity. Nel pacchetto della richiesta
      *  viaggia solo il nome della SUA copia in cache, mai un percorso scelto dalla pagina. */
     static File nuovaCopia(File cache) throws IOException {
+        buttaCopieVecchie(cache, System.currentTimeMillis());
         return File.createTempFile("copia-", ".json", cache);
+    }
+
+    /** Un selettore abbandonato (app chiusa, telefono riavviato) non torna più e la sua copia
+     *  resterebbe lì per sempre. Dopo un giorno si butta; quelle recenti possono avere ancora
+     *  una richiesta aperta. */
+    private static void buttaCopieVecchie(File cache, long ora) {
+        File[] l = cache.listFiles();
+        if (l != null) for (File f : l)
+            if (ritrovaCopia(cache, f.getName()) != null && ora - f.lastModified() > 24 * 60 * 60_000L) f.delete();
     }
 
     static File ritrovaCopia(File cache, String nome) {
@@ -47,6 +57,17 @@ final class NomeFile {
         private static final long serialVersionUID = 1;
     }
 
+    /** La fine è arrivata prima dei byte dichiarati. */
+    static final class Incompleto extends EOFException {
+        private static final long serialVersionUID = 1;
+    }
+
+    /** Il motivo da dare alla pagina per una copia andata male. «incompleto» è diverso da
+     *  «lettura»: chi ha il file sa di doverlo riscaricare. */
+    static String motivo(IOException e) {
+        return e instanceof TroppoGrande ? "grande" : e instanceof Incompleto ? "incompleto" : "lettura";
+    }
+
     /** Un numero dichiarato troppo piccolo non limita la lettura: contano i byte veri.
      *  Se invece mancano byte, accettarli cambierebbe anche la chiave del segnalibro. */
     static long copia(InputStream in, OutputStream out, long massimo, long attesi,
@@ -56,7 +77,7 @@ final class NomeFile {
         while (!annullata.getAsBoolean()) {
             int n = in.read(b);
             if (n < 0) {
-                if (tot < attesi) throw new EOFException();
+                if (tot < attesi) throw new Incompleto();
                 return tot;
             }
             if (n == 0 || annullata.getAsBoolean()) break;

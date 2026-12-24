@@ -111,35 +111,6 @@ public class RegoleTest {
         assertFalse(Regole.clienteAmmesso(null));
     }
 
-    @Test public void n26_avvioRifiutoAnnullamentoEPreparazione() {
-        Regole.Scaricamento s = new Regole.Scaricamento();
-        Runnable ignora = () -> { };
-        assertFalse(s.esegui(true, ignora));
-        assertFalse(s.esegui(false, () -> s.notizia("no", "telefono", false)));
-        assertTrue(s.esegui(false, () -> s.notizia("inscaricamento", "", false)));
-        assertFalse(s.esegui(false, ignora)); // secondo tocco
-        assertTrue(s.esegui(true, ignora));
-        s.notizia("inscaricamento", "", true);
-        assertFalse(s.esegui(true, ignora));
-        s.notizia("inscaricamento", "", false);
-        s.notizia("inscaricamento", "preparo", true);
-        assertFalse(s.esegui(true, ignora));
-        assertTrue(s.esegui(false, this::accettato)); // il ponte nuovo risponde direttamente
-        assertFalse(s.esegui(true, this::rifiutato));
-    }
-
-    private boolean accettato() { return true; }
-    private boolean rifiutato() { return false; }
-
-    @Test public void f24_ilRipristinoDuranteLAscoltoNonSommaDueVolteLaSessione() {
-        long salvati = 500, copia = salvati + 41;
-        assertEquals(500, Regole.unisciSecondi(salvati, copia, 41));
-        assertEquals(500, Regole.unisciSecondi(salvati, copia, 53));
-        assertEquals(800, Regole.unisciSecondi(salvati, 800, 53) + 53);
-        assertEquals(800, Regole.unisciSecondi(salvati, 800, 0));
-        assertEquals(500, Regole.unisciSecondi(salvati, Long.MIN_VALUE, 41));
-    }
-
     /** Una telefonata lunga: ci si dichiara attivi prima dei 10 minuti di Android 16. */
     @Test public void telefonataLunga() {
         assertEquals(Regole.Attesa.NORMALE, Regole.attesa(0));

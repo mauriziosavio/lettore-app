@@ -109,12 +109,13 @@ public class TimerTest extends BancoDiProva {
         long ora = orologio.adesso();
         Regole.Timer t = Regole.Timer.fra(45 * 60_000L, ora);
         ora += 10 * 60_000 + 2_500;
-        Regole.Timer ripetuto = t.richiesta(34 * 60_000 + 57_000, ora);
+        Regole.Timer ripetuto = Regole.Timer.richiesta(34 * 60_000 + 57_000, 45 * 60_000, ora);
         assertEquals(45, ripetuto.minuti(), 0);
-        assertEquals(t.fine, ripetuto.fine);
-        assertEquals(30, t.richiesta(30 * 60_000, ora).minuti(), 0);
-        assertEquals(0.5, t.richiesta(30_000, ora).minuti(), 0);
-        assertEquals(0, t.richiesta(0, ora).minuti(), 0);
+        assertEquals(34 * 60_000 + 57_000, ripetuto.resto(ora));
+        assertEquals(30, Regole.Timer.richiesta(30 * 60_000, 0, ora).minuti(), 0);
+        assertEquals(0.5, Regole.Timer.richiesta(30_000, 0, ora).minuti(), 0);
+        assertEquals(0, Regole.Timer.richiesta(0, 0, ora).minuti(), 0);
+        assertEquals("finito il tempo non c'è niente da rimettere", 0, Regole.Timer.richiesta(0, 45 * 60_000, ora).minuti(), 0);
     }
 
     @Test public void f20_soloSpegnimentiNegliUltimiQuindiciMinuti() {

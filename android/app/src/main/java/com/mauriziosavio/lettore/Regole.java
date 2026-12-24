@@ -62,6 +62,13 @@ final class Regole {
         return stessoLibro && finito && richiesta == pos ? 0 : richiesta;
     }
 
+    /** Il libro appena consegnato è proprio quello finito, fermo dov'era finito, e la frase non
+     *  l'ha scelta un salto arrivato dopo il play? Solo allora, e solo se lo si vuole ascoltare,
+     *  si ricomincia (vedi {@link Regia#consegna}). */
+    static boolean finitoLi(int richiesta, boolean stessoLibro, boolean finito, int pos, boolean sceltaApposta) {
+        return !sceltaApposta && stessoLibro && finito && richiesta == pos;
+    }
+
     /** Una voce già scelta o già in uso non fa ricominciare la frase: all'apertura l'app
      *  rimanda ogni volta la sua. */
     static boolean voceDaCambiare(String nuova, String salvata, String inUso) {
@@ -73,43 +80,6 @@ final class Regole {
     static boolean giaInMano(String chiave, String versione, String chiaveQui, String versioneQui) {
         return chiave != null && versione != null && !chiave.isEmpty() && !versione.isEmpty()
             && chiave.equals(chiaveQui) && versione.equals(versioneQui);
-    }
-
-    /** stats() somma la sessione ancora aperta: la copia può già comprenderla. */
-    static long unisciSecondi(long salvati, long copia, long inCorso) {
-        return Math.max(salvati, Math.max(0, copia) - inCorso);
-    }
-
-    /** Solo per il ponte che restituisce ancora void. L'avvio accettato manda subito la
-     *  prima notizia (senza percentuale), anche se la pagina si è chiusa. Un progresso
-     *  non è un nuovo avvio e non riapre un annullamento già chiesto. */
-    static final class Scaricamento {
-        private int avvii;
-        private boolean annullabile;
-
-        synchronized void notizia(String stato, String motivo, boolean progresso) {
-            if (!"inscaricamento".equals(stato) || "preparo".equals(motivo)) annullabile = false;
-            else if (!progresso) { avvii++; annullabile = true; }
-        }
-
-        // Con il ponte aggiornato i riferimenti ai metodi boolean usano direttamente l'esito.
-        boolean esegui(boolean annulla, java.util.function.BooleanSupplier comando) {
-            return comando.getAsBoolean();
-        }
-
-        boolean esegui(boolean annulla, Runnable comando) {
-            synchronized (this) {
-                if (!annulla) {
-                    int prima = avvii;
-                    comando.run();
-                    return avvii != prima;
-                }
-                if (!annullabile) return false;
-                annullabile = false;
-            }
-            comando.run(); // chiudere la connessione può aspettare chi sta leggendo
-            return true;
-        }
     }
 
     enum Attesa { NORMALE, TIENI, BASTA }
@@ -145,14 +115,18 @@ final class Regole {
             return ms > 0 && ms <= Long.MAX_VALUE - ora ? new Timer(ora + ms, ms, false) : SPENTO;
         }
 
-        /** Al play la pagina può rimandare i minuti rimasti, anche con una frazione
-         *  di secondo persa da getPos. Se la scadenza coincide, conserva la scelta
-         *  originale. I minuti interi del selettore sono sempre una nuova scelta. */
-        Timer richiesta(long ms, long ora) {
-            if (ms > 0 && ms < durata && ms % 60_000 != 0 && fine > ora
-                    && Math.abs(resto(ora) - ms) <= 1_000) return this;
-            return fra(ms, ora);
+        /** di > 0: la pagina rimette in pari un timer che sta già andando: ms = quello che
+         *  resta, di = i minuti scelti allora, che restano la proposta. Senza di è una scelta
+         *  nuova. Non lo si indovina dai numeri: 35 minuti possono essere il resto di 45 o
+         *  una scelta appena fatta. */
+        static Timer richiesta(long ms, long di, long ora) {
+            Timer t = fra(ms, ora);
+            return di > 0 && t != SPENTO ? new Timer(t.fine, di, false) : t;
         }
+
+        /** Cosa resta da conservare se il servizio muore senza che nessuno l'abbia disdetto
+         *  (Android Auto che sfoglia e si scollega): tutto, tranne un tempo già passato. */
+        Timer daTenere(long ora) { return scaduto(ora) ? SPENTO : this; }
 
         long resto(long ora) { return Math.max(0, fine - ora); }
         boolean scaduto(long ora) { return fine > 0 && fine <= ora; }
@@ -180,6 +154,18 @@ final class Regole {
     static boolean fineCapitolo(int[] inizi, int i) {
         int k = java.util.Arrays.binarySearch(inizi, i + 1);
         return k >= 0 && i + 1 - (k > 0 ? inizi[k - 1] : 0) >= 2;
+    }
+
+    /** fini = ultima frase di ogni capitolo, calcolata dalla pagina, che sa quali sono titoli,
+     *  sottotitoli e frontespizio (-1 = non è un capitolo). Se c'è, comanda lei; le pagine
+     *  vecchie non la mandano e vale la regola qui sopra. */
+    static boolean fineCapitolo(int[] inizi, int[] fini, int i) {
+        boolean dette = false;
+        if (fini != null) for (int f : fini) {
+            if (f == i) return true;
+            dette |= f >= 0;
+        }
+        return !dette && fineCapitolo(inizi, i);
     }
 
     /** La frase finisce con un segno che chiude, o con una pausa lunga (un titolo): non è un
