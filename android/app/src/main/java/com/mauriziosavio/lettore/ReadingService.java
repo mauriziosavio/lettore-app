@@ -488,7 +488,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
             if (Build.VERSION.SDK_INT >= 26) {
                 NotificationChannel ch = new NotificationChannel(
                     CHANNEL_ID, "Lettura in corso", NotificationManager.IMPORTANCE_LOW);
-                ch.setDescription("Mini-lettore e lettura in sottofondo");
+                ch.setDescription("Minilettore e lettura in sottofondo");
                 ch.setShowBadge(false);
                 getSystemService(NotificationManager.class).createNotificationChannel(ch);
             }
@@ -807,7 +807,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
             if (session != null) session.setPlaybackState(new PlaybackStateCompat.Builder()
                 .setState(PlaybackStateCompat.STATE_ERROR, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 0f)
                 .setErrorMessage(PlaybackStateCompat.ERROR_CODE_APP_ERROR,
-                    "Nessun libro da riprendere: aprilo nel Lettore").build());
+                    "Apri prima un libro in Lettore").build());
         } catch (Throwable ignored) { }
         LetturaServicePlugin.emitErrore("libro", -1, false);
         try { stopForeground(true); } catch (Throwable ignored) { }
@@ -1077,7 +1077,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 items.add(voce(LIBRO_ID, "Libro", title, false));
             } else { // "Riprendi", con la copertina accanto
                 String sotto = pg > 0
-                    ? "Riprendi da pagina " + pg + (np > 0 ? " di " + np : "")
+                    ? "Riprendi dalla pagina " + pg + (np > 0 ? " di " + np : "")
                     : "Riprendi la lettura";
                 String cap = capitoloCorrente();
                 if (cap != null) sotto += " · " + cap;

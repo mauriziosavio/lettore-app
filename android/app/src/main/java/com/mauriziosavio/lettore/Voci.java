@@ -139,7 +139,7 @@ final class Voci {
             case "12": return "Donna, tono medio-alto";
             case "13": return "Uomo, tono medio";
             case "16": return "Donna, tono medio-basso";
-            default: return "Voce generativa " + stella;
+            default: return "Voce naturale " + stella;
         }
     }
 }

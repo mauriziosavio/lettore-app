@@ -33,9 +33,25 @@ class Filiera(unittest.TestCase):
         self.assertNotIn("cp ", build[verifica:pubblica])
         self.assertIn("lettore.apk", build[pubblica:].splitlines()[0])
 
+    def test_prima_di_pubblicare_firma_contenuto_e_commit(self):
+        build = (WORKFLOW / "build.yml").read_text()
+        pubblica = build.index("gh release create")
+        for controllo in ("controlla-firma.sh lettore.apk", "controlla-mlkit.sh lettore.apk assente",
+                          "controlla-pagina.sh lettore.apk"):
+            self.assertLess(build.index(controllo), pubblica)
+        self.assertIn("if: github.ref == 'refs/heads/main'", build)
+        self.assertIn('--target "$GITHUB_SHA"', build[pubblica:])
+        self.assertNotIn("vociGoogle", build)
+
+    def test_le_voci_di_google_solo_su_richiesta(self):
+        prima, dentro = GRADLE.split("if (vociGoogle) {\n        implementation(")
+        self.assertNotIn("com.google.mlkit", prima + dentro.split("\n    }\n", 1)[1])
+        self.assertFalse(list((RADICE / "android/app/src/main").rglob("VociMlKit.java")))
+        self.assertNotIn("mlkit", (RADICE / "android/app/src/main/AndroidManifest.xml").read_text())
+
     def test_zip_diverso_e_file_corrotto_sono_due_errori_distinti(self):
         self.assertIn("prepara.py --verifica-zip", (WORKFLOW / "prova.yml").read_text())
-        self.assertEqual("da4e5d59a2b4336e6b85f94c153ea2baf60262dadee3aa653686fa8dbb59e728",
+        self.assertEqual("5eeb1ec276a30aaa80b565a8506af267b99862e97b27222f675ae8cb35ee970a",
                          PREPARA["ZIP_ATTESO"])
         with tempfile.TemporaryDirectory() as d:
             percorso = Path(d) / "prova.zip"

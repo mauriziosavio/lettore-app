@@ -1,5 +1,10 @@
 apply plugin: 'com.android.application'
 
+/* Le voci di Google (ML Kit GenAI, in alfa) NON stanno nella versione pubblica: i termini vietano
+   l'uso in produzione dei servizi in anteprima. Con -PvociGoogle entrano sorgente, libreria e
+   manifesto: solo per una build di prova, mai sul sito né come release. */
+def vociGoogle = project.hasProperty('vociGoogle')
+
 android {
     namespace = "com.mauriziosavio.lettore"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -29,6 +34,13 @@ android {
     packaging {
         /* la libreria della voce (26 MB) compressa: l'APK che si scarica cresce di 10 MB invece di 26 */
         jniLibs { useLegacyPackaging = true }
+    }
+    if (vociGoogle) {
+        sourceSets {
+            main.java.srcDir 'src/vociGoogle/java'
+            debug.manifest.srcFile 'src/vociGoogle/AndroidManifest.xml'
+            release.manifest.srcFile 'src/vociGoogle/AndroidManifest.xml'
+        }
     }
     buildTypes {
         debug {
@@ -86,10 +98,12 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation "androidx.media:media:1.7.0"
-    // voci naturali: solo elenco e scaricamento (vedi VociMlKit). La parte guava non è usata da nessuno
-    // e senza riduzione del codice peserebbe quasi 3 MB
-    implementation("com.google.mlkit:genai-text-to-speech:1.0.0-alpha2") {
-        exclude group: 'org.jetbrains.kotlinx', module: 'kotlinx-coroutines-guava'
+    // voci di Google: solo elenco e scaricamento (vedi VociMlKit), e solo con -PvociGoogle. La parte
+    // guava non è usata da nessuno e senza riduzione del codice peserebbe quasi 3 MB
+    if (vociGoogle) {
+        implementation("com.google.mlkit:genai-text-to-speech:1.0.0-alpha2") {
+            exclude group: 'org.jetbrains.kotlinx', module: 'kotlinx-coroutines-guava'
+        }
     }
     /* la voce del Lettore (vedi SintesiSherpa): variante con ONNX Runtime già dentro, la più piccola */
     implementation files(sherpaVerificata)

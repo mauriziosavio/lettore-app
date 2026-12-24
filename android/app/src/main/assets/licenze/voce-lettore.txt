@@ -1,16 +1,17 @@
-VOCE DEL LETTORE: COMPONENTI E LICENZE
+VOCI DEL LETTORE: COMPONENTI E LICENZE
 
-La voce del Lettore e' generata da una macchina. Il modello si scarica a parte, su richiesta,
-ed e' "Supertonic 3" di Supertone Inc. (Copyright 2026), con licenza BigScience Open RAIL-M:
+Le voci del Lettore sono generate da una macchina. Il modello si scarica a parte, su richiesta,
+ed è "Supertonic 3" di Supertone Inc. (Copyright 2026), con licenza BigScience Open RAIL-M:
 chi lo usa ne accetta le restrizioni d'uso, riportate qui sotto per intero.
 
 Dentro l'app ci sono:
 - sherpa-onnx 2.0.4, https://github.com/k2-fsa/sherpa-onnx, licenza Apache 2.0
 - ONNX Runtime 1.28.2, https://github.com/microsoft/onnxruntime, Copyright Microsoft
-  Corporation, licenza MIT; i componenti di terzi che contiene sono elencati in
-  https://github.com/microsoft/onnxruntime/blob/v1.28.2/ThirdPartyNotices.txt
+  Corporation, licenza MIT
 - parti derivate da Supertonic, https://github.com/supertone-inc/supertonic, Copyright 2025
   Supertone Inc., licenza MIT (stesso testo di ONNX Runtime)
+Le licenze delle librerie contenute in sherpa-onnx e le note di terzi di ONNX Runtime sono in
+«Privacy e licenze», in fondo alla libreria, con «Mostra tutte le licenze».
 
 
 ======== SUPERTONIC 3 (MODELLO): BIGSCIENCE OPEN RAIL-M ========

@@ -4,7 +4,7 @@ import java.util.List;
 
 /**
  * Chi sa quali voci generative esistono per questo telefono e le fa scaricare: in pratica
- * ML Kit di Google ({@link VociMlKit}), nelle prove uno finto. Serve SOLO a questo: a
+ * ML Kit di Google (VociMlKit, solo con -PvociGoogle), nelle prove uno finto. Serve SOLO a questo: a
  * leggere è sempre android.speech.tts. Tutti i metodi aspettano la risposta (mai sul thread
  * principale) e si possono interrompere.
  */

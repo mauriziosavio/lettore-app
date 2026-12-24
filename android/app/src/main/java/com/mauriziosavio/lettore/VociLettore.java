@@ -25,7 +25,7 @@ final class VociLettore {
         .con("unicode_indexer.bin", 262_144, "8402ca48e5189a8950138580b0fff64db6f072f24ac07cd54ba8b2fbb9883b30")
         .con("voice.bin", 517_168, "67d5209b0ee8ce6c74105ffbe12fe6a7628aea3b4ba2fcb308a4a67938a93ce8")
         /* la licenza del modello viaggia col modello: lo chiede la licenza */
-        .con("AVVISO.txt", 1_670, "8acbd07784ebed0aecdd85bb324cf96865916fe565ee788097b0bd78c6fcc3ce")
+        .con("AVVISO.txt", 1_670, "75b7fe5ddd576591b0c3975492b7fdc4c94a7eeac3641751755edd48b13051b0")
         .con("LICENZA-CODICE.txt", 1_070, "0dfe0d0ba84416fe3879d9a34f4909d8d0137c78d1e95834177b0414ac096fa2")
         .con("LICENZA-MODELLO.txt", 15_007, "0d944a9110fed9a9602d60e0423a272903e7bd21ab060490774efc77c2275e9f");
 

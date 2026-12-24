@@ -24,7 +24,9 @@ import java.util.concurrent.TimeUnit;
 /**
  * Il telefono visto da {@link VociNaturali}: motore vocale, preferenze, spazio, eventi al JS.
  * Vive quanto il processo, non quanto la pagina: uno scaricamento non si perde se Android
- * ricrea l'Activity. Sotto Android 11 {@link VociMlKit} non viene nemmeno caricata.
+ * ricrea l'Activity. Chi parla con ML Kit (VociMlKit) c'è solo nella build di prova con
+ * -PvociGoogle, e si cerca per nome: nella versione pubblica non c'è, e le voci di Google
+ * risultano non disponibili e non attese. Sotto Android 11 non viene nemmeno caricata.
  */
 final class PonteVoci implements VociNaturali.Casa {
     private static final String GOOGLE = Voci.MOTORE_GOOGLE, AICORE = "com.google.android.aicore";
@@ -44,17 +46,27 @@ final class PonteVoci implements VociNaturali.Casa {
     });
     private final ServizioVoci servizio;
     private final VociNaturali naturali;
+    private final boolean inclusa = classeGoogle() != null; // ML Kit è dentro questo APK?
     private volatile String motorePredefinito = "";
 
     private PonteVoci(Context c) {
         contesto = c;
         ServizioVoci s = null;
-        if (Build.VERSION.SDK_INT >= 30) try { s = new VociMlKit(c); } catch (Throwable ignored) { }
+        Class<?> google = Build.VERSION.SDK_INT >= 30 ? classeGoogle() : null;
+        if (google != null) try {
+            s = (ServizioVoci) google.getDeclaredConstructor(Context.class).newInstance(c);
+        } catch (Throwable ignored) { }
         servizio = s;
         naturali = new VociNaturali(s, this, fili);
     }
 
     interface Risposta { void ecco(JSObject o); }
+
+    /** null = questa versione è senza le voci di Google. */
+    private static Class<?> classeGoogle() {
+        try { return Class.forName("com.mauriziosavio.lettore.VociMlKit"); }
+        catch (Throwable t) { return null; }
+    }
 
     void quadro(Risposta r) {
         fili.execute(() -> {
@@ -71,7 +83,7 @@ final class PonteVoci implements VociNaturali.Casa {
                 o.put("motivo", "riprova");
                 o.put("voci", new JSArray());
             }
-            o.put("atteso", atteso());
+            o.put("atteso", inclusa && atteso()); // senza ML Kit la pagina non mostra la sezione
             r.ecco(o);
         });
     }
@@ -159,15 +171,17 @@ final class PonteVoci implements VociNaturali.Casa {
             StringBuilder b = new StringBuilder("Lettore ").append(versione(contesto.getPackageName()))
                 .append("\nTelefono: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
                 .append(", Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(')')
-                .append("\nSpeech Recognition & Synthesis: ").append(versione(GOOGLE)).append(" (serve almeno 210665810)")
+                .append("\nSpeech Recognition & Synthesis: ").append(versione(GOOGLE));
+            if (inclusa) b.append(" (versione minima richiesta: 210665810)")
                 .append("\nAICore: ").append(versione(AICORE));
+            else b.append("\nVoci di Google: non incluse in questa versione");
             try {
                 VociNaturali.Quadro q = naturali.quadro(); // rinfresca anche le risposte grezze
                 b.append("\nEsito: ").append(q.motivo.isEmpty() ? "ok" : q.motivo);
                 for (VociNaturali.Riga x : q.righe)
                     b.append("\n  ").append(x.id).append(": ").append(x.stato)
                         .append(x.motivo.isEmpty() ? "" : " (" + x.motivo + ")");
-                b.append("\nML Kit\n").append(servizio != null ? servizio.grezzo() : "non usato sotto Android 11");
+                if (inclusa) b.append("\nML Kit\n").append(servizio != null ? servizio.grezzo() : "non usato sotto Android 11");
                 if (!naturali.guasto().isEmpty()) b.append("\nUltimo guasto: ").append(naturali.guasto());
                 List<Voci.Voce> motore = motore();
                 b.append("\nMotore vocale: ").append(motorePredefinito).append("\nVoci italiane del motore:");

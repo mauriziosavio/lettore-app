@@ -10,7 +10,12 @@ for a in "$D"/lib/*; do
 done
 for a in $2; do [ -f "$D/lib/$a/libsherpa-onnx-jni.so" ] || { echo "manca la libreria per $a"; exit 1; }; done
 find "$D/lib" -name '*.so' | while read -r f; do
-  for p in $(readelf -lW "$f" | awk '$1=="LOAD"{print $NF}'); do
+  # un readelf che fallisce o non trova segmenti non deve passare per un controllo riuscito
+  elf=$(readelf -lW "$f") || { echo "$f: readelf non riesce a leggerla"; exit 1; }
+  segmenti=$(printf '%s\n' "$elf" | awk '$1=="LOAD"{print $NF}')
+  [ -n "$segmenti" ] || { echo "$f: nessun segmento LOAD"; exit 1; }
+  for p in $segmenti; do
+    case "$p" in 0x[0-9a-fA-F]*) ;; *) echo "$f: allineamento illeggibile «$p»"; exit 1;; esac
     [ $((p)) -ge 16384 ] || { echo "$f: segmento allineato a $p"; exit 1; }
   done
   echo "$(basename "$(dirname "$f")")/$(basename "$f"): 16 KB, a posto"
