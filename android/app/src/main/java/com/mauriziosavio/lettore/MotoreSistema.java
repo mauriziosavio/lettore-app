@@ -94,6 +94,14 @@ final class MotoreSistema implements MotoreVoce {
     }
 
     @Override
+    public boolean silenzio(long ms, String id) {
+        try {
+            return tts != null
+                && tts.playSilentUtterance(ms, TextToSpeech.QUEUE_ADD, id) == TextToSpeech.SUCCESS;
+        } catch (Throwable t) { return false; }
+    }
+
+    @Override
     public void ferma() {
         try { if (tts != null) tts.stop(); } catch (Throwable ignored) { }
     }

@@ -79,9 +79,10 @@ public class GuastiTest extends BancoDiProva {
         assertEquals(3, casa.segnalibro);
         assertEquals(1, casa.quanti("voceko"));
         assertEquals(1, casa.quanti("errore:voce:false"));
-        assertEquals("tre prove per voce", 6, motore.consegnati.size());
+        assertEquals("tre prove per voce", 6, Collections.frequency(motore.consegnati, frasi(10).get(3)));
+        int prima = motore.consegnati.size();
         orologio.avanza(600_000);
-        assertEquals("fermi davvero", 6, motore.consegnati.size());
+        assertEquals("fermi davvero", prima, motore.consegnati.size());
     }
 
     @Test public void n3_senzaUnAltraVocePausaSubito() {

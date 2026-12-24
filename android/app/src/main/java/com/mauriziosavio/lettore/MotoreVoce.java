@@ -39,6 +39,10 @@ interface MotoreVoce {
     /** Consegna un brano; svuota = butta via quello che c'è in coda. false = rifiutato. */
     boolean parla(String testo, String id, boolean svuota);
 
+    /** Mette in coda un silenzio lungo ms, con gli stessi avvisi di un brano.
+     *  false = questo motore non ne è capace. */
+    boolean silenzio(long ms, String id);
+
     /** Silenzio subito e coda vuota. */
     void ferma();
 
