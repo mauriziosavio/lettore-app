@@ -7,6 +7,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 
+import androidx.activity.result.ActivityResult;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
@@ -15,6 +16,7 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.util.ArrayList;
@@ -409,6 +411,80 @@ public class LetturaServicePlugin extends Plugin {
     public void fileRicevuto(PluginCall call) {
         try { ApriCon.ricevuto(call.getInt("id", 0)); } catch (Throwable ignored) { }
         call.resolve();
+    }
+
+    /** Statistiche da una copia di sicurezza: {totale, libri, oggi}. Resta il numero più alto,
+     *  così ripristinare due volte non raddoppia nulla. */
+    @PluginMethod
+    public void unisciStat(PluginCall call) {
+        try {
+            android.content.SharedPreferences p =
+                getContext().getSharedPreferences("lettura", android.content.Context.MODE_PRIVATE);
+            String oggi = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
+            long og = oggi.equals(p.getString("statGiorno", "")) ? p.getLong("statOggi", 0) : 0;
+            p.edit()
+                .putLong("statTot", Math.max(p.getLong("statTot", 0), call.getDouble("totale", 0.0).longValue()))
+                .putInt("statLibri", Math.max(p.getInt("statLibri", 0), call.getInt("libri", 0)))
+                .putString("statGiorno", oggi)
+                .putLong("statOggi", Math.max(og, call.getDouble("oggi", 0.0).longValue()))
+                .apply();
+        } catch (Throwable ignored) { }
+        call.resolve();
+    }
+
+    /* ---- copia di sicurezza: Android chiede dove metterla ---- */
+
+    private static final String COPIA_FILE = "copia.json"; // il testo, in attesa della scelta
+
+    /** {nome, testo} → {esito:"salvata"|"annullata"|"errore"}. Si apre il selettore di sistema
+     *  (telefono, Drive…) col nome già scritto. */
+    @PluginMethod
+    public void salvaCopia(PluginCall call) {
+        try {
+            String testo = call.getString("testo", "");
+            /* il testo aspetta in un file: se Android chiude l'app mentre si sceglie la cartella,
+               i dati della chiamata viaggiano in un pacchetto che ha un limite di grandezza */
+            java.io.File f = new java.io.File(getContext().getCacheDir(), COPIA_FILE);
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+                out.write((testo != null ? testo : "").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            call.getData().remove("testo");
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/json")
+                .putExtra(Intent.EXTRA_TITLE, call.getString("nome", "Lettore copia.json"));
+            startActivityForResult(call, i, "copiaScelta");
+        } catch (Throwable t) { esitoCopia(call, "errore"); }
+    }
+
+    @ActivityCallback
+    private void copiaScelta(PluginCall call, ActivityResult r) {
+        if (call == null) return;
+        final android.net.Uri dove = r.getResultCode() == android.app.Activity.RESULT_OK && r.getData() != null
+            ? r.getData().getData() : null;
+        if (dove == null) { esitoCopia(call, "annullata"); return; }
+        new Thread(() -> { // su Drive può metterci un po'
+            String esito = "errore";
+            java.io.File f = new java.io.File(getContext().getCacheDir(), COPIA_FILE);
+            android.content.ContentResolver cr = getContext().getContentResolver();
+            try (java.io.InputStream in = new java.io.FileInputStream(f);
+                 java.io.OutputStream out = cr.openOutputStream(dove, "wt")) {
+                if (out != null && ApriCon.copia(in, out, Long.MAX_VALUE, () -> false) > 0) {
+                    out.flush();
+                    esito = "salvata";
+                }
+            } catch (Throwable ignored) { esito = "errore"; }
+            if (!"salvata".equals(esito)) // meglio nessun file che uno a metà
+                try { android.provider.DocumentsContract.deleteDocument(cr, dove); } catch (Throwable ignored) { }
+            esitoCopia(call, esito);
+        }).start();
+    }
+
+    private void esitoCopia(PluginCall call, String esito) {
+        try { new java.io.File(getContext().getCacheDir(), COPIA_FILE).delete(); } catch (Throwable ignored) { }
+        JSObject o = new JSObject();
+        o.put("esito", esito);
+        call.resolve(o);
     }
 
     /** Timer di spegnimento: {minuti} (anche frazionari); 0 = annulla. {fineCapitolo:true} = alla
