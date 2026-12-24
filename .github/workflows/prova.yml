@@ -37,6 +37,20 @@ jobs:
       - name: Compila, prove unitarie, lint
         run: cd android && chmod +x gradlew && ./gradlew assembleDebug testDebugUnitTest lintDebug --no-daemon --stacktrace --continue
 
+      # La stessa variante che pubblica build.yml (lintVital compreso), firmata con una chiave usa e
+      # getta fatta qui: quella vera non serve e non si tocca. L'APK non si conserva.
+      - name: Variante di pubblicazione
+        run: |
+          KEYSTORE_PASS=$(openssl rand -hex 16)
+          export KEYSTORE_PASS
+          keytool -genkeypair -keystore android/app/lettore.p12 -storetype PKCS12 -alias lettore \
+            -keyalg RSA -keysize 2048 -validity 1 -dname "CN=prova" \
+            -storepass:env KEYSTORE_PASS -keypass:env KEYSTORE_PASS
+          cd android && ./gradlew assembleRelease --no-daemon --stacktrace
+          ls -l app/build/outputs/apk/release/app-release.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner" verify app/build/outputs/apk/release/app-release.apk
+          rm -f app/lettore.p12
+
       - name: Rapporti
         if: always()
         uses: actions/upload-artifact@v4
