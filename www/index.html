@@ -1404,8 +1404,13 @@ function notaVoci(migliore){ // solo se il meglio che c'è è una voce di base
   /* il guasto si dice se non c'è di meglio da offrire, o se era proprio la voce scelta */
   if(vl.r?.stato==="nondisponibile"&&(!vnUsabile()||vlScelta(voiceName))&&VL_MOTIVI[vl.r.motivo]){
     const senzaMenu=voiceSel.style.display==="none";
+<<<<<<< HEAD
+    t=vl.r.motivo==="guasta"?"Non riesco ad aprire la voce del Lettore. Riavvia l'app e riprova."+(vl.r.eliminabile?" Se non basta, eliminala in «Velocità» e scaricala di nuovo.":"")
+      :senzaMenu?"La voce del Lettore non funziona su questo telefono. "+consiglioVoci():VL_MOTIVI[vl.r.motivo];
+=======
     t=vl.r.motivo==="guasta"?"Non riesco ad aprire le voci del Lettore. Riavvia l'app e riprova."
       :senzaMenu?"Le voci del Lettore non funzionano su questo telefono. "+consiglioVoci():VL_MOTIVI[vl.r.motivo];
+>>>>>>> t-testi
   }
   $("voceNota").textContent=t; $("voceNota").hidden=!t;
 }
@@ -1455,9 +1460,13 @@ const GUAI={ // perché il servizio nativo si è fermato, detto a chi ascolta
   muto:"La voce non produce suono: mi fermo qui invece di andare avanti in silenzio. Prova un'altra voce in «Velocità».",
   focus:"Il telefono sta usando l'audio per altro, forse una chiamata: tocca ▶ quando ha finito.",
   libro:"Non riesco a rileggere il libro salvato: aprilo dalla libreria e tocca ▶.",
-  lingua:"La sintesi vocale del telefono non ha la voce italiana. Installala da Impostazioni → Sintesi vocale."
+  lingua:"La sintesi vocale del telefono non ha la voce italiana. Installala da Impostazioni → Sintesi vocale.",
+  avvio:"La lettura non è partita. Il segnalibro è rimasto qui: tocca ▶ per riprovare."
 };
 let chiaveServizio=null; // il libro che il servizio nativo ha in mano ("" = nessuno, null = non si sa)
+/* Mentre l'avvio aspetta memoria e servizio, cuffie e auto possono cambiare tutto:
+   si tiene l'ultima cosa detta dal servizio, più nuova della risposta che si aveva. */
+let inAvvio=true, notiziaAvvio=null;
 /* Il punto di lettura non torna MAI indietro per una risposta arrivata tardi. Tre difese:
    - passo: cresce a ogni comando per QUEL libro; eventi e getPos con un passo più vecchio
      si scartano (gli APK precedenti non lo mandano);
@@ -1593,7 +1602,11 @@ if(CAP){ /* nell'APK le voci sono quelle del TTS di Android: le chiediamo al plu
       if(d.azione==="timer")timerCambi++;
       if(typeof d.chiave==="string")chiaveServizio=d.chiave;
       if(d.azione==="file"){arrivaFile(d);return;}
+      if(inAvvio&&typeof d.chiave==="string"&&["stato","pos","errore","fine"].includes(d.azione))
+        notiziaAvvio={...(notiziaAvvio?.chiave===d.chiave?notiziaAvvio:{}),chiave:d.chiave,passo:d.passo,
+          playing:d.azione==="pos"||d.azione!=="fine"&&!!d.playing, ...(d.azione!=="fine"&&d.i>=0?{i:d.i}:{})};
       if(d.azione==="timer"){ // si è fermato da solo, a fine frase o a fine capitolo, qualunque libro leggesse
+        if(d.annullato){timerDisdetto();return;} // Stop o «Chiudi»: niente conto, e niente da riproporre
         if(d.capitolo?sleepCap:sleepAt)timerFatto(true);
         return;
       }
@@ -1856,13 +1869,26 @@ function vnDisegna(){
   if(!CAP)return;
   const r=vn.r, si=!!r&&(r.stato==="ok"||!!r.atteso), box=$("vn"), ok=si&&r.stato==="ok";
   box.hidden=!si;
-  const google=vnUsabile(), lettore=vl.r?.stato==="ok"&&!!vl.p;
+  /* voce bloccata ma pacchetto ancora sul telefono: resta solo il modo di eliminarlo */
+  const google=vnUsabile(), guasta=!!vl.r?.eliminabile, lettore=!guasta&&vl.r?.stato==="ok"&&!!vl.p;
   const naturaleInUso=vnNaturale(voiceSel.value)||voiceSel.selectedOptions[0]?.parentElement.label==="Voci naturali"||vlScelta(voiceSel.value);
   if(naturaleInUso&&!caricaVociApp.manca&&(r||lettore))vnTogliConsiglio();
   $("vnConsiglio").hidden=!(google||lettore&&vl.p.motivo!=="telefono")||naturaleInUso||vnConsiglioTolto();
+<<<<<<< HEAD
+  vnScrivi($("vnConsP"),google?"Sono le voci nuove di Google: si scaricano una volta sola.":"È dentro Lettore: si scarica una volta sola.");
+  $("vl").hidden=!lettore&&!guasta;
+  $("vlPeso").hidden=guasta;
+=======
   vnScrivi($("vnConsP"),google?"Sono le voci nuove di Google: dopo il download funzionano senza internet.":"Sono le voci del Lettore: dopo il download funzionano senza internet.");
   $("vl").hidden=!lettore;
+>>>>>>> t-testi
   if(lettore)vlMostra(google);
+  else if(guasta){
+    $("vlApri").hidden=true; $("vlCorpo").hidden=false; $("vlLenta").hidden=true;
+    $("vlAvviso").hidden=false; vnScrivi($("vlAvviso"),VL_RIGA.guasta); // perché c'è solo «Elimina»
+    while(vl.righe.length)vl.righe.pop().li.remove();
+    $("vlElimina").hidden=false;
+  }
   if(!si)return;
   vnScrivi($("vnNota"),ok?"Voci nuove di Google, molto più umane. Funzionano sul telefono, senza internet dopo lo scaricamento.":VN_MOTIVI[r.motivo]||VN_MOTIVI.riprova);
   $("vnStore").hidden=ok||r.motivo!=="aggiorna";
@@ -2018,7 +2044,8 @@ function vlDisarma(){
   vnScrivi($("vlElimina"),"Elimina tutte le voci del Lettore");
 }
 async function vlElimina(){
-  if(vl.elimino||vl.p?.stato!=="pronta")return;
+  const guasta=!!vl.r?.eliminabile;
+  if(vl.elimino||!guasta&&vl.p?.stato!=="pronta")return;
   if(!vl.timer||Date.now()>=vl.scade){
     clearTimeout(vl.timer); vl.scade=Date.now()+5000;
     vnScrivi($("vlElimina"),"Elimina tutte le voci del Lettore?");
@@ -2031,7 +2058,8 @@ async function vlElimina(){
   if(!r?.ok){toast("Non sono riuscito a eliminare le voci. Riprova.");return;}
   const usata=vlScelta(voiceName)||vlScelta(voiceSel.value);
   if(vlScelta(voiceName)){voiceName=null;saveSettings();}
-  vlNotizia({stato:"scaricabile",motivo:""});
+  if(guasta){vl.r=null; vl.p=null; vl.n++; vlAggiorna();} // il blocco è azzerato: si richiede com'è
+  else vlNotizia({stato:"scaricabile",motivo:""});
   caricaVociApp();
   toast("Voci del Lettore eliminate."+(!usata?"":playing?" La lettura continua con la voce del telefono."
     :" Tocca ▶ per riprendere con la voce del telefono."),5000);
@@ -2228,6 +2256,13 @@ function finiCapitoli(){
   for(let m=capitoli.length-1;m>=0;m--){v[m]=u; const c=capitoli[m].i; if(c>0&&fineCapitoloA(c-1))u=c-1;}
   return v;
 }
+/* tutte le frasi dopo cui «Fine del capitolo» si ferma, anche la prosa prima del capitolo 1:
+   le decide la stessa funzione che le predice qui, così pagina e servizio non si smentiscono */
+function finiTimer(){
+  const v=new Set(capitoli.filter(c=>c.i>0&&fineCapitoloA(c.i-1)).map(c=>c.i-1));
+  if(sents.length)v.add(sents.length-1);
+  return [...v];
+}
 function timSync(){
   const min=sleepAt>Date.now()?Math.max(1,Math.ceil((sleepAt-Date.now())/60000)):0, haCap=capitoli.length>0;
   $("timStato").textContent=min?"La lettura si ferma tra "+min+(min===1?" minuto":" minuti")+", finita la frase."
@@ -2263,6 +2298,11 @@ function timerFatto(dillo){
   if(dillo)ultimaScadenza=sleepUltimo.quando;
   sleepAt=0; sleepCap=false; sleepChip();
   if(dillo)toast((cap?"Il capitolo è finito":"Timer")+": lettura in pausa. Buonanotte!");
+}
+/* Il servizio ha disdetto il timer: senza toglierlo qui il conto resterebbe a video
+   e ▶ non lo riarmerebbe, con la lettura che va avanti tutta la notte */
+function timerDisdetto(){
+  timerCambi++; sleepAt=0; sleepCap=false; sleepUltimo=null; ultimaScadenza=Date.now(); sleepChip();
 }
 /* ▶ pochi minuti dopo: chi è ancora sveglio riprende, e con un tocco rimette lo stesso timer */
 function timerRiproponi(){
@@ -2643,13 +2683,27 @@ function consegnaDi(key){
 }
 const daTesti=t=>{const raw=t.split("\u0001").map(text=>({text})); return {raw,seg:{n:raw.length,p:raw.map((_,k)=>k),o:raw.map(r=>primaLettera(r.text))},stesse:false};};
 const stessaConsegna=(a,b)=>!!a&&!!b&&a.k===b.k&&a.v===b.v&&a.n===b.n&&a.f===b.f;
-function registraConsegna(){
-  ponte=null; altro=null;
-  const c={k:book.key,v:DIVISORE,n:sents.length,f:firma};
-  if(stessaConsegna(c,leggiConsegna()))return;
-  try{localStorage.setItem(CONSEGNA,JSON.stringify(c));}catch(e){}
-  idbReq("readwrite",st=>st.put({...c,testi:sents.map(s=>s.t).join("\u0001")},CONSEGNA)).catch(()=>{});
+/* Il servizio ha ACCETTATO il testo c (frasi) del libro: da qui conta le frasi come noi. Prima
+   di allora si tiene quello che serve a tradurre il suo punto (consegna di prima, o b.prima). */
+function registraConsegna(c={k:book.key,v:DIVISORE,n:sents.length,f:firma},frasi=sents,libro=book){
+  altro=null;
+  const testi=()=>frasi.map(s=>s.t).join("\u0001");
+  if(!stessaConsegna(c,leggiConsegna())){
+    try{localStorage.setItem(CONSEGNA,JSON.stringify(c));}catch(e){}
+    const t=testi();
+    idbReq("readwrite",st=>st.put({...c,testi:t},CONSEGNA)).catch(()=>{});
+  }
+  if(libro.prima){delete libro.prima; togliPrima(c.k);}
+  if(book&&book.key===c.k){ // nel frattempo il libro può essere stato impaginato di nuovo
+    if(sents===frasi)ponte=null; else preparaPonte(c,testi(),null,true);
+  }
 }
+const togliPrima=k=>idbReq("readwrite",st=>{
+  const q=st.get(k);
+  q.addEventListener("success",()=>{const v=q.result; if(v&&v.prima){delete v.prima; st.put(v,k);}});
+  return q;
+}).catch(()=>{});
+const stessiTesti=(a,b)=>a.length===b.length&&a.every((p,i)=>p.text===b[i].text&&!p.img===!b[i].img);
 /* da chiamare a libro impaginato. c = consegna registrata (consegnaDi), testi = le sue frasi,
    vecchi = capoversi di prima, suo = il servizio dice di avere questo libro */
 function preparaPonte(c,testi,vecchi,suo){
@@ -2660,7 +2714,7 @@ function preparaPonte(c,testi,vecchi,suo){
     if(stessaConsegna(c,ora))return;
     ponte=testi?daTesti(testi):{n:c.n}; // senza testi resta la proporzione
   }else if(suo||(!c&&posNuda(book.key)!==null)){
-    const raw=vecchi||book.pars;
+    const raw=book.prima||vecchi||book.pars;
     ponte={raw,seg:null,stesse:raw===book.pars}; // consegna della 18.07.33: la tabella si calcola solo se serve
   }
 }
@@ -2694,7 +2748,8 @@ function divisioneAltra(key){
     const prendi=k=>idbReq("readonly",st=>st.get(k)).catch(()=>null), c=consegnaDi(key);
     if(c&&c.k===key){const v=await prendi(CONSEGNA); return {v:c.v,...(stessaConsegna(v,c)&&v.testi?daTesti(v.testi):{seg:{n:c.n}})};}
     const b=await prendi(key);
-    return b&&Array.isArray(b.pars)?{v:1,raw:b.pars,seg:tabellaV1(b.pars),stesse:true}:null;
+    const raw=b&&(b.prima||b.pars); // l'estrazione che il servizio ha ancora in mano
+    return Array.isArray(raw)?{v:1,raw,seg:tabellaV1(raw),stesse:raw===b.pars}:null;
   })()};
   return altro.q;
 }
@@ -4578,7 +4633,8 @@ function idbReq(mode,fn){
     let val;
     q.onsuccess=()=>{val=q.result;};
     tx.oncomplete=()=>res(val);
-    tx.onerror=()=>rej(tx.error||q.error);
+    /* con la transazione annullata la richiesta può non essere finita: leggerne l'errore lancerebbe */
+    tx.onerror=()=>rej(tx.error||q.readyState==="done"&&q.error||new Error("scrittura non riuscita"));
     tx.onabort=()=>rej(tx.error||new Error("transazione annullata"));
   }));
 }
@@ -4621,16 +4677,30 @@ function copertinaPiccola(b){
   alleggerisci(b.key,c).then(m=>{if(m&&b.cover===c){b.mini=m;b.miniDi=c.length;}});
   return c;
 }
-function touchRecenti(b,frasi){
-  const l=recenti().filter(r=>r.key!==b.key);
+/* chi esce dallo scaffale quando entra un libro (l ha già il nuovo in cima) */
+const oltre=l=>l.splice(Math.max(maxLibri,recenti().length));
+function touchRecenti(b,frasi,tolti){ // tolti = già cancellati dalla memoria insieme al salvataggio
+  const l=recenti().filter(r=>r.key!==b.key&&!tolti?.some(d=>d.key===r.key));
   l.unshift({key:b.key,name:b.name,numPages:b.numPages||0,frasi:frasi||0,quando:Date.now(),cover:copertinaPiccola(b)});
-  const via=l.splice(Math.max(maxLibri,recenti().length));
-  via.forEach(d=>{idbReq("readwrite",st=>st.delete(d.key)).catch(()=>{});});
+  const via=tolti||oltre(l);
+  if(!tolti)via.forEach(d=>{idbReq("readwrite",st=>st.delete(d.key)).catch(()=>{});});
   saveRecenti(l); renderRecenti(); misuraSpazio();
   if(via.length){
     const nomi=via.map(d=>"«"+pulisciNome(d.name)+"»").join(", ");
     toast("Libreria piena: ho tolto "+nomi+(via.length>1?", i libri aperti":", il libro aperto")+" meno di recente. Il segnalibro resta: riaprendo il file riprendi da lì.",8000);
   }
+}
+/* Libro nuovo dentro e vecchi fuori nella STESSA transazione, l'indice solo a cose fatte: a
+   memoria piena non si perde un libro buono per elencarne uno che non c'è. */
+async function salvaLibro(b,frasi){
+  const via=oltre([b,...recenti().filter(r=>r.key!==b.key)]);
+  try{await idbReq("readwrite",st=>{via.forEach(d=>st.delete(d.key)); return st.put(b,b.key);});}
+  catch(e){ // se c'era già, in memoria resta la copia di prima
+    if(recenti().some(r=>r.key===b.key))touchRecenti(b,frasi);
+    return false;
+  }
+  touchRecenti(b,frasi,via);
+  return true;
 }
 async function cacheBook(b){
   try{await idbReq("readwrite",st=>st.put(b,b.key));return true;}catch(e){return false;}
@@ -5096,7 +5166,12 @@ async function openBook(b,{announce,daNativo:dalServizio,daFile,nativa=-1,avvio}
   const cons=CAP?consegnaDi(b.key):null, prendi=k=>idbReq("readonly",st=>st.get(k)).catch(()=>null);
   if((daFile&&posNuda(b.key)!==null&&(CAP||!leggiAncora(b.key)))||(cons&&cons.k===b.key)){
     const mia=apertura;
-    if(daFile){const v=await prendi(b.key); vecchi=v&&Array.isArray(v.pars)&&v.pars.length?v.pars:null;}
+    if(daFile){
+      const v=await prendi(b.key); vecchi=v&&Array.isArray(v.pars)&&v.pars.length?v.pars:null;
+      /* File riletto prima che il servizio abbia ricevuto il testo nuovo (18.07.33, che non
+         lasciava consegne): l'estrazione di prima resta col libro finché un play() non è accettato */
+      if(CAP&&vecchi&&!cons){const p=leggiAncora(b.key)&&v.prima||vecchi; if(!stessiTesti(p,b.pars))b.prima=p;}
+    }
     if(cons&&cons.k===b.key){const v=await prendi(CONSEGNA); testi=stessaConsegna(v,cons)&&v.testi||null;}
     if(mia!==apertura)return false; // nel frattempo è stato scelto un altro libro
   }
@@ -5117,21 +5192,24 @@ async function openBook(b,{announce,daNativo:dalServizio,daFile,nativa=-1,avvio}
       artwork:book.cover?[{src:book.cover,sizes:"320x480",type:book.cover.slice(5,book.cover.indexOf(";"))}]:[],
     });}catch(e){}
   }
+  /* un numero senza àncora: ha letto di nuovo la versione vecchia, col testo già aggiornato */
+  if(book.prima&&posNuda(book.key)!==null&&!leggiAncora(book.key))delete book.prima;
   let saved=ritrova(book.key,vecchi);
+  if(typeof nativa==="function")nativa=nativa(); // all'avvio: il punto com'è dopo l'ultima attesa
   preparaPonte(cons,testi,vecchi,nativa>=0);
   const prima=saved;
   if(nativa>=0){const q=daNativo(nativa,saved); if(q>=0)saved=q;}
   finito=!CAP&&leggiJson("lettore:finito:"+book.key)?book.key:"";
   setIndex(Math.min(saved,sents.length-1),{scroll:true,daNativo:!!dalServizio,apertura:true,mosso:prima!==saved});
   if(announce&&saved>0)toast("Riprendo da dove eri rimasto"+(sents[idx].page?" — pagina "+sents[idx].page:"")+".");
-  touchRecenti(book,sents.length);
+  if(!daFile)touchRecenti(book,sents.length); // un file nuovo entra in libreria solo quando è salvato
   /* copertina mancante, oppure disegnata quando il nome era ancora "sporco"
      (coverGen===false = copertina vera del libro: quella non si tocca) */
   if(!b.cover||(b.coverGen!==false&&nomeVecchio!==b.name)){
     copertinaGenerata(b.name,b.key).then(c=>{
-      if(c&&book===b){b.cover=c;b.coverGen=true;cacheBook(b);touchRecenti(b,sents.length);}
+      if(c&&book===b&&recenti().some(r=>r.key===b.key)){b.cover=c;b.coverGen=true;cacheBook(b);touchRecenti(b,sents.length);}
     });
-  }else if(nomeVecchio!==b.name){
+  }else if(!daFile&&nomeVecchio!==b.name){
     cacheBook(b); touchRecenti(b,sents.length); // da salvare c'è solo la rinomina
   }
   return true;
@@ -5173,10 +5251,17 @@ function chiediPassword(nome,sbagliata){
 }
 /* Nome e misura non bastano a dire «è lo stesso file»: un manoscritto corretto può pesare uguale */
 async function improntaFile(file){
-  /* dei file enormi bastano inizio e fine (lì stanno indice e controlli): una seconda copia in memoria peserebbe */
-  const parte=file.size>32e6?new Blob([file.slice(0,2e6),file.slice(-2e6)]):file;
-  try{return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-1",await parte.arrayBuffer())),x=>x.toString(16).padStart(2,"0")).join("");}
-  catch(e){return "";}
+  const sha=async x=>new Uint8Array(await crypto.subtle.digest("SHA-1",await x.arrayBuffer()));
+  try{
+    let h;
+    if(file.size<=32e6)h=await sha(file);
+    else{ /* TUTTO il file, ma a pezzi: una seconda copia intera in memoria peserebbe */
+      const pezzi=[];
+      for(let a=0;a<file.size;a+=8e6)pezzi.push(await sha(file.slice(a,a+8e6)));
+      h=await sha(new Blob(pezzi));
+    }
+    return Array.from(h,x=>x.toString(16).padStart(2,"0")).join("");
+  }catch(e){return "";}
 }
 let apertura=0; // l'ultima apertura chiesta vince: le precedenti ancora in corso si scartano
 async function handleFile(file){
@@ -5235,8 +5320,13 @@ async function handleFile(file){
     if(!cover){cover=await copertinaGenerata(nome,key);coverGen=true;}
     const b={key,name:nome,pars:ex.pars,numPages:ex.numPages,cover,coverGen,impronta:await improntaFile(file)};
     if(mia!==apertura)return;
+<<<<<<< HEAD
+    if(await openBook(b,{announce:true,daFile:true})&&!(await salvaLibro(b,sents.length))&&mia===apertura){
+      toast("Il libro è aperto, ma la memoria del telefono non basta per conservarlo: la prossima volta riaprilo dal file.",6500);
+=======
     if(await openBook(b,{announce:true,daFile:true})&&!(await cacheBook(b))&&mia===apertura){
       toast("Il libro è aperto, ma non riesco a conservarlo sul dispositivo: la prossima volta riaprilo dal file.",6500);
+>>>>>>> t-testi
     }
   }catch(err){
     if(!err||err.name!=="Rinuncia")console.error(err);
@@ -5455,14 +5545,14 @@ function improntaTesto(h,t){
 function datiVoce(){
   return {frasi:sents.map(s=>testoDaLeggere(s.t)||s.t),
     pause:sents.map((s,i)=>pausaIntera(s.t,s,sents[i+1])),
-    capitoli:(f=>capitoli.map((c,k)=>({i:c.i,t:c.t,p:c.page||0,f:f[k]})))(finiCapitoli()),capoversi:iniziCapoversi()};
+    capitoli:(f=>capitoli.map((c,k)=>({i:c.i,t:c.t,p:c.page||0,f:f[k]})))(finiCapitoli()),capoversi:iniziCapoversi(),fini:finiTimer()};
 }
 /* Impronta di ciò che riceve play, incluse le pause e i confini usati da
    Auto e dalla ripresa morbida. Niente copia JSON di tutto il romanzo. */
 function versioneVoce(d=datiVoce()){
   let h=improntaTesto(firma,JSON.stringify([DIVISORE,TESTO_VOCE,pausa,pron.map(r=>[r.da,r.a])]));
   for(let i=0;i<d.frasi.length;i++)h=Math.imul(improntaTesto(h,d.frasi[i])^d.pause[i],16777619);
-  return h+"."+improntaTesto(h,JSON.stringify([d.capitoli,d.capoversi]));
+  return h+"."+improntaTesto(h,JSON.stringify([d.capitoli,d.capoversi,d.fini]));
 }
 /* ▶ non rifà il lavoro su tutto il libro finché testo, capitoli, pause e pronunce sono quelli */
 let pacco=null;
@@ -5474,25 +5564,41 @@ function pacchettoVoce(){
   return pacco;
 }
 let consegnata=""; // chiave e versione dell'ultimo libro consegnato in questa sessione
+let inVolo=0, ponteAccettato=null; // consegne senza risposta, e il ponte da rimettere se vengono rifiutate
 function consegnaLibro(suo){
   const dolce=avviaDolce; avviaDolce=false;
   const L=CAP.LetturaService, da=idx, {dati,versione}=pacchettoVoce(), mio=consegnaLibro._n=(consegnaLibro._n||0)+1;
   const sigla=(book?book.key:"")+"\u0001"+versione;
   const manda=(a=da,d=dolce)=>{
-    const k=book?book.key:"";
+    const k=book?book.key:"", libro=book, frasi=sents, c=libro&&{k,v:DIVISORE,n:sents.length,f:firma};
     consegnata=sigla;
+    /* da qui eventi col passo nuovo parlano la nostra divisione; se il servizio rifiuta si torna indietro */
+    if(!inVolo++)ponteAccettato=ponte;
+    ponte=null; altro=null;
+    const prima=passi.get(k)||0, p=prossimoPasso(k);
+    const rifiutata=()=>{
+      inVolo--;
+      if(passi.get(k)===p)passi.set(k,prima); // non è cambiato niente: valgono ancora le notizie di prima
+      if(mio!==consegnaLibro._n)return;
+      consegnata=""; chiaveServizio=null;
+      if(book===libro)ponte=ponteAccettato;
+      if(playing){playing=false; mosse++; updatePlayBtn(); ripristinaParola(); toast(GUAI.avvio,8000);}
+    };
     L.play({
       ...dati, pagine:sents.map(s=>s.page||0),
       da:a, rate:rate,
       titolo:book?book.name:"Lettore",
       numPages:book&&book.numPages?book.numPages:0,
-      chiave:k, versione, passo:prossimoPasso(k),
+      chiave:k, versione, passo:p,
       /* dolce = ▶ dell'utente: dopo una pausa lunga riparte una frase prima, mai oltre l'inizio del capoverso */
       dolce:d,
       /* la copertina diventa l'album art su Auto, orologio e notifica */
       copertina:(book&&book.cover&&book.cover.startsWith("data:image"))?book.cover:""
-    }).then(()=>allineato(k),()=>{});
-    if(book)registraConsegna(); // da qui il servizio conta le frasi come noi
+    }).then(r=>{
+      if(r&&r.ok===false){rifiutata();return;} // gli APK di prima non rispondono niente: vale come accettata
+      inVolo--; allineato(k);
+      if(c)registraConsegna(c,frasi,libro);
+    },rifiutata);
   };
   if(!book||suo!==book.key||consegnata!==sigla||ponteVero()||typeof L.riprendi!=="function"){manda();return;}
   /* nel frattempo può essere arrivato ⏸ o un altro ▶: quella risposta non vale più */
@@ -6788,6 +6894,7 @@ $("stopBtn").addEventListener("click",()=>{
   if(CAP){
     try{CAP.LetturaService.stop().catch(()=>{});}catch(e){}
     chiaveServizio=""; consegnata=""; // il servizio è chiuso: il prossimo ▶ lo fa ripartire con play()
+    timerDisdetto(); // lo Stop lo disdice anche di là
   }
   const s=sents[idx];
   toast("Lettura chiusa: riprenderai da "+(s&&s.page?("pagina "+s.page):("qui ("+(sents.length>1?Math.round(idx/(sents.length-1)*100):0)+"%)"))+".");
@@ -6844,15 +6951,22 @@ reader.addEventListener("click",e=>{
 const COPIA_TIPO="copia-lettore";
 function chiaviDi(pre){const v=[]; try{for(let k=0;k<localStorage.length;k++){const c=localStorage.key(k); if(c.startsWith(pre))v.push(c.slice(pre.length));}}catch(e){} return v;}
 const leggiJson=k=>{try{return JSON.parse(localStorage.getItem(k)||"null");}catch(e){return null;}};
+/* un titolo smisurato (dai metadati del libro) non deve rendere irripristinabile tutta la copia */
+const nomeBreve=s=>{s=String(s); return s.length<=400?s:s.slice(0,399)+"…";};
 async function creaCopia(){
   const posizioni={}, segni={};
-  chiaviDi("lettore:pos:").forEach(k=>{posizioni[k]={pos:+posNuda(k)||0,anc:leggiAncora(k)};});
+  for(const k of chiaviDi("lettore:pos:")){
+    const pos=+posNuda(k)||0; let anc=leggiAncora(k);
+    /* mai riaperto dopo l'aggiornamento: senza àncora il numero finirebbe altrove sul telefono nuovo */
+    if(!anc&&pos>0)anc=await ancoraV1(k,pos);
+    posizioni[k]={pos,anc};
+  }
   chiaviDi("lettore:segni:").forEach(k=>{const l=segniDi(k); if(l.length)segni[k]=l;});
   let st=null;
   if(CAP){try{const s=await CAP.LetturaService.stats(); st={totale:s.totale||0,oggi:s.oggi||0,libri:s.libri||0,giorno:chiaveGiorno()};}catch(e){}}
   else{const j=leggiJson("lettore:stats")||{}; st={totale:j.tot||0,oggi:j.oggi||0,libri:j.libri||0,giorno:j.giorno||""};}
   return {tipo:COPIA_TIPO,v:1,quando:new Date().toISOString(),impostazioni:leggiJson("lettore:settings")||{},
-    libri:recenti().map(r=>({key:r.key,name:r.name,numPages:r.numPages||0,frasi:r.frasi||0,quando:r.quando||0})),posizioni,segni,statistiche:st};
+    libri:recenti().map(r=>({key:r.key,name:nomeBreve(r.name),numPages:r.numPages||0,frasi:r.frasi||0,quando:r.quando||0})),posizioni,segni,statistiche:st};
 }
 function copiaQuando(){
   const q=+(leggiJson("lettore:copia")||0);
@@ -6860,6 +6974,8 @@ function copiaQuando(){
 }
 async function salvaCopia(){
   const testo=JSON.stringify(await creaCopia(),null,1), nome="Lettore copia "+chiaveGiorno()+".json";
+  /* mai dire «salvata» di una copia che poi non si lascia ripristinare */
+  if(!copiaValida(JSON.parse(testo))){toast("Non riesco a preparare una copia che si possa ripristinare, quindi non l'ho salvata.",7000);return;}
   let esito="salvata";
   if(CAP){
     try{esito=(await CAP.LetturaService.salvaCopia({nome,testo})).esito;}catch(e){esito="errore";}
@@ -6902,7 +7018,7 @@ function copiaValida(c){
     ||!opz(s,"tema",x=>["","light","dark","sepia","black"].includes(x))
     ||!opz(s,"voiceName",x=>x===null||stringaOk(x,200))||!opz(s,"voceUri",x=>x===null||stringaOk(x,300))
     ||!opz(s,"pron",v=>Array.isArray(v)&&v.length<=100&&v.every(r=>oggetto(r)&&testoOk(r.da,1e5)&&stringaOk(r.a,1e5))))return false; // le troppo lunghe si accorciano dopo
-  if(!l.every(r=>oggetto(r)&&testoOk(r.key,600)&&testoOk(r.name,400)&&opz(r,"quando",dataOk)
+  if(!l.every(r=>oggetto(r)&&testoOk(r.key,600)&&testoOk(r.name,1e5)&&opz(r,"quando",dataOk)
     &&opz(r,"frasi",intero)&&opz(r,"numPages",intero)))return false;
   for(const [k,x] of Object.entries(p)){
     if(!testoOk(k,600)||!oggetto(x)||!intero(x.pos)||(x.anc!==null&&(!ancoraOk(x.anc)||x.anc.i!==x.pos)))return false;
@@ -6984,7 +7100,7 @@ async function unisciCopia(c){
   const l=recenti(), viste=new Set(l.map(r=>r.key));
   const nuovi=c.libri.filter(r=>{if(viste.has(r.key))return false;viste.add(r.key);return true;})
     .sort((a,b)=>(b.quando||0)-(a.quando||0)).slice(0,Math.max(0,200-l.length))
-    .map(r=>({key:r.key,name:r.name,numPages:r.numPages||0,frasi:r.frasi||0,quando:r.quando||0,cover:null,senza:true}));
+    .map(r=>({key:r.key,name:nomeBreve(r.name),numPages:r.numPages||0,frasi:r.frasi||0,quando:r.quando||0,cover:null,senza:true}));
   if(viste.size>200)limite("200 libri nella libreria");
   if(nuovi.length){if(saveRecenti([...l,...nuovi]))fatto.libri=nuovi.length;else pieno();}
   /* statistiche */
@@ -7239,9 +7355,12 @@ async function fileAllAvvio(entro){
   try{
     if(await fileAllAvvio(entro))return;
     let posNativa=null, visto=0;
+    /* la risposta di getPos corretta con quello che il servizio ha detto dopo */
+    const adesso=()=>notiziaAvvio?{...(posNativa?.chiave===notiziaAvvio.chiave?posNativa:{}),...notiziaAvvio}:posNativa;
     /* il timer si accende subito: se scade mentre si carica il libro, l'avviso deve trovarlo */
     const chiedi=async()=>{
       visto=mosse; const tc=timerCambi; let p=null;
+      notiziaAvvio=null; // quello detto prima di questa domanda sta già nella risposta
       try{p=await entro(CAP.LetturaService.getPos().catch(()=>null),4000);}catch(e){}
       if(tc===timerCambi&&!superato(p))timerDaServizio(p);
       return p;
@@ -7260,15 +7379,20 @@ async function fileAllAvvio(entro){
          o Activity ricreata), lo stato va preso PRIMA di impaginare: altrimenti
          openBook gli rimanderebbe la posizione letta qualche secondo fa e la
          lettura tornerebbe indietro di qualche frase */
-      const dalNativo=!!(posNativa&&posNativa.chiave===b.key&&!inSospeso(posNativa));
-      if(dalNativo){playing=!!posNativa.playing;updatePlayBtn();}
+      let p=adesso();
+      const dalNativo=!!(p&&p.chiave===b.key&&!inSospeso(p));
+      if(dalNativo){playing=!!p.playing;updatePlayBtn();}
       /* senza risposta del servizio non gli si manda il punto della pagina: se sta leggendo tornerebbe indietro */
-      await openBook(b,{announce:true,avvio:true,daNativo:dalNativo||(!!CAP&&!posNativa),nativa:dalNativo&&typeof posNativa.i==="number"?posNativa.i:-1});
+      await openBook(b,{announce:true,avvio:true,daNativo:dalNativo||(!!CAP&&!p),
+        nativa:()=>{const q=adesso(); return q&&q.chiave===b.key&&!inSospeso(q)&&typeof q.i==="number"?q.i:-1;}});
+      p=adesso();
       if(dalNativo&&sleepCap&&!capitoli.length)setSleep(0,true);
-      if(posNativa&&typeof posNativa.chiave==="string"){
-        chiaveServizio=posNativa.chiave;
-        if(!dalNativo)segnaAltro(posNativa.chiave,posNativa.i).then(si=>{if(si)renderRecenti();});
-        if(posNativa.playing&&!dalNativo&&posNativa.chiave){playing=true;updatePlayBtn();} // si sente un altro libro: ⏸ deve fermarlo
+      if(p&&typeof p.chiave==="string"){
+        chiaveServizio=p.chiave;
+        if(p.chiave!==b.key){
+          segnaAltro(p.chiave,p.i).then(si=>{if(si)renderRecenti();});
+          if(p.playing&&p.chiave){playing=true;updatePlayBtn();} // si sente un altro libro: ⏸ deve fermarlo
+        }
       }
     }else{
       showState("landing");
@@ -7279,6 +7403,7 @@ async function fileAllAvvio(entro){
     if(!book||!sents.length)showState("landing");
     toast("Non sono riuscito a riaprire l'ultimo libro: toccalo nella libreria per riprovare.",6000);
   }finally{
+    inAvvio=false; notiziaAvvio=null;
     allinea(); // un punto ripristinato che il servizio non aveva ancora ricevuto
     misuraSpazio();
     renderRecenti();
