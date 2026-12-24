@@ -170,13 +170,12 @@ public class ReadingService extends MediaBrowserServiceCompat {
     }
 
     private static void avvia(Context c) {
-            try {
-                /* anche col servizio vivo: se è vivo solo perché "bound" da Android Auto
-                   diventa "started" e non muore allo scollegamento. onStartCommand senza
-                   azione passa da sincronizza() → refresh() → startForeground. */
-                Intent i = new Intent(c, ReadingService.class);
-                ContextCompat.startForegroundService(c, i);
-            } catch (Throwable ignored) { }
+        try {
+            /* anche col servizio vivo: se è vivo solo perché "bound" da Android Auto
+               diventa "started" e non muore allo scollegamento. onStartCommand senza
+               azione passa da sincronizza() → refresh() → startForeground. */
+            ContextCompat.startForegroundService(c, new Intent(c, ReadingService.class));
+        } catch (Throwable ignored) { }
     }
 
     interface EsitoRiprendi { void dico(boolean serve); }
@@ -199,11 +198,13 @@ public class ReadingService extends MediaBrowserServiceCompat {
         });
     }
 
-    /** Pausa dal JS: con servizio spento è un no-op (nessuna pausa "pendente"). */
+    /** Pausa dal JS, qualunque libro si stia leggendo: ⏸ ferma la voce che si sente. A
+     *  servizio spento è un no-op, salvo un play appena mandato. */
     static void pausaStatica() {
         ReadingService s = instance;
         if (s != null) s.main.post(() -> {
-            s.caricamento++;
+            s.caricamento++; // anche un libro che si sta ricaricando dal disco
+            s.inRipresa = false;
             /* servizio vivo ma senza libro e fermo (nato a freddo da Auto/SystemUI):
                niente da mettere in pausa, e un evento "stato" con i=0 sposterebbe il JS */
             if (!s.regia.haLibro() && !s.regia.suona() && !s.regia.attesaFocus()) return;
@@ -338,6 +339,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
     static void fermaStatica() {
         ReadingService s = instance;
         if (s != null) s.main.post(s::fermaTutto);
+        else synchronized (ReadingService.class) { qFermo = qNuova; }
     }
 
     /** Secondi di ascolto della sessione in corso (0 se fermo): per stats() del plugin. */
