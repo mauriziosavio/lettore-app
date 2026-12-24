@@ -107,6 +107,14 @@ public class ServizioVeroTest {
         return ids;
     }
 
+    /** Il timer «Fine del capitolo» scelto dalla pagina col libro chiave a schermo (null = non lo dice). */
+    private void confiniDi(String chiave, int fine) throws Exception {
+        PluginCall timer = chiamata("{\"minuti\":0,\"fineCapitolo\":true,\"fini\":[" + fine + "]"
+            + (chiave != null ? ",\"chiave\":\"" + chiave + "\"" : "") + "}");
+        sulPrincipale(() -> ponte.timer(timer));
+        sulPrincipale(() -> { });
+    }
+
     /** Servizio spento, nessun timer, nessun libro finito di prima. */
     private void pulisci() {
         ReadingService.fermaStatica();
@@ -138,7 +146,7 @@ public class ServizioVeroTest {
     }
 
     @Test public void unTimerSopravviveAlServizioSoloSfogliato() {
-        sulPrincipale(() -> ReadingService.timerStatico(c, 45, false, 0, null, () -> { }));
+        sulPrincipale(() -> ReadingService.timerStatico(c, 45, false, 0, null, null, () -> { }));
         final MediaBrowserCompat[] auto = new MediaBrowserCompat[1];
         sulPrincipale(() -> { // come Android Auto: si collega per sfogliare, e se ne va
             auto[0] = new MediaBrowserCompat(c, new ComponentName(c, ReadingService.class),
@@ -276,15 +284,21 @@ public class ServizioVeroTest {
         assertEquals(versione, catalogo.getString("versione", ""));
 
         /* i confini arrivati col timer: restano fino al prossimo play, anche a servizio chiuso */
-        PluginCall timer = chiamata("{\"minuti\":0,\"fineCapitolo\":true,\"fini\":[1]}");
-        sulPrincipale(() -> ponte.timer(timer));
-        sulPrincipale(() -> { });
+        confiniDi("effe", 1);
+        assertEquals("[1]", Arrays.toString(ReadingService.confiniCorrenti()));
+        confiniDi("un altro", 0); // a schermo c'è un altro libro: i suoi confini non valgono per questo
+        confiniDi(null, 0);
         assertEquals("[1]", Arrays.toString(ReadingService.confiniCorrenti()));
 
         /* le preferenze parlano di un altro libro: a freddo quello sul disco non si legge per lui */
         ReadingService.fermaStatica();
         aspetta("il servizio spento", () -> !ReadingService.vivo());
         assertEquals("[1]", Arrays.toString(ReadingService.confiniCorrenti()));
+        /* app riaperta su un altro libro, timer, poi ▶ dalle cuffie: si leggerà ancora quello sul disco */
+        confiniDi("un altro", 0);
+        assertEquals("[1]", Arrays.toString(ReadingService.confiniCorrenti()));
+        confiniDi("effe", 2);
+        assertEquals("[2]", Arrays.toString(ReadingService.confiniCorrenti()));
 
         /* Auto elenca i capitoli solo se il catalogo parla del libro sul disco */
         List<String> capitoli = sfoglia("capitoli");

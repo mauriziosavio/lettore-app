@@ -2257,7 +2257,8 @@ function finiTimer(){
   return [...v];
 }
 /* Il servizio può avere in mano un testo senza confini (consegna di prima, Auto col libro salvato):
-   viaggiano col timer, contati nella SUA divisione. null = ha un altro libro */
+   viaggiano col timer, contati nella SUA divisione, e con la chiave: a decidere se valgono è il
+   servizio, che sa quale libro leggerà (qui si può credere che sia un altro). null = ha un altro libro */
 function finiPerServizio(){
   if(!book||!sents.length||!(chiaveServizio?chiaveServizio===book.key:ponte||leggiConsegna()?.k===book.key))return null;
   const f=finiTimer(), q=ponteVero(); if(!q)return f;
@@ -2266,7 +2267,7 @@ function finiPerServizio(){
 }
 function timerCapitolo(soloConfini){
   const fini=finiPerServizio(); if(soloConfini&&!fini)return;
-  try{CAP.LetturaService.timer({minuti:0,fineCapitolo:true,...(fini?{fini}:{})}).catch(()=>{});}catch(e){}
+  try{CAP.LetturaService.timer({minuti:0,fineCapitolo:true,...(fini?{fini,chiave:book.key}:{})}).catch(()=>{});}catch(e){}
 }
 function timSync(){
   const min=sleepAt>Date.now()?Math.max(1,Math.ceil((sleepAt-Date.now())/60000)):0, haCap=capitoli.length>0;

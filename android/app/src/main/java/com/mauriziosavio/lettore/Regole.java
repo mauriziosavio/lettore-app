@@ -197,6 +197,12 @@ final class Regole {
         return h == 0 ? 1 : h; // 0 = niente di scritto
     }
 
+    /** I confini arrivati col timer valgono solo per il libro a cui appartengono. Senza sapere di
+     *  chi sono non si usano: fermarsi nel punto sbagliato è peggio che fidarsi di quelli in mano. */
+    static boolean confiniSuoi(String di, String atteso) {
+        return di != null && !di.isEmpty() && di.equals(atteso);
+    }
+
     /* ---- le voci dell'elenco di Android Auto ---- */
 
     /** Di quale libro, e di quale testo, parla un elenco: le sue frasi e pagine valgono solo lì. */

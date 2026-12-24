@@ -3,6 +3,7 @@ package com.mauriziosavio.lettore;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -53,6 +54,15 @@ public class ConfiniTimerTest extends BancoDiProva {
         regia.riprendi(-1, 0);
         finoAllaFine(6);
         assertArrayEquals(new int[]{2, 5, 9}, regia.confini());
+    }
+
+    @Test public void quelliDiUnAltroLibroNonSiUsano() {
+        assertTrue(Regole.confiniSuoi("a", "a"));
+        assertFalse(Regole.confiniSuoi("b", "a"));   // a schermo c'è b, ma si leggerà a
+        assertFalse(Regole.confiniSuoi("a", ""));    // nessun libro da leggere
+        assertFalse(Regole.confiniSuoi("", ""));
+        assertFalse(Regole.confiniSuoi(null, "a"));  // non dicono di chi sono
+        assertFalse(Regole.confiniSuoi("a", null));
     }
 
     @Test public void arrivatiDuranteLaPausaDopoLUltimaFraseSpengonoSubito() {

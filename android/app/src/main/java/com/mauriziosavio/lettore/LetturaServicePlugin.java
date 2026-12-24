@@ -560,7 +560,8 @@ public class LetturaServicePlugin extends Plugin {
      *  nuova). {fineCapitolo:true} = alla fine del capitolo in cui si è (minuti non conta; i
      *  capitoli di play() possono dire la loro ultima frase in "f"). In tutti e due i casi la
      *  frase cominciata si finisce. {fini:[…]} con fineCapitolo: le frasi dopo cui fermarsi, negli
-     *  indici della consegna che il servizio ha in mano; valgono fino al prossimo play(). */
+     *  indici della consegna che il servizio ha in mano; valgono fino al prossimo play(), e solo
+     *  se chiave è il libro che il servizio leggerà. */
     @PluginMethod
     public void timer(PluginCall call) {
         int[] fini = null;
@@ -574,7 +575,7 @@ public class LetturaServicePlugin extends Plugin {
         // non sulla coda di questa Activity (vedi unisciStat)
         ReadingService.timerStatico(getContext(), call.getDouble("minuti", 0.0),
             Boolean.TRUE.equals(call.getBoolean("fineCapitolo", false)),
-            call.getDouble("di", 0.0), fini, call::resolve);
+            call.getDouble("di", 0.0), fini, call.getString("chiave"), call::resolve);
     }
 
     /** Elenco delle voci italiane: {voci:[{nome, etichetta, predefinita, quality, latency,

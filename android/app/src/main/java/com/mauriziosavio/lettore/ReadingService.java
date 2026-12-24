@@ -109,6 +109,14 @@ public class ReadingService extends MediaBrowserServiceCompat {
         else confiniPendenti = f;
     }
 
+    /** La chiave del libro che si leggerà senza un play nuovo: in coda, in mano, o quello su disco. */
+    private static String libroAtteso(Context c) {
+        synchronized (ReadingService.class) { if (qNuova) return qChiave; }
+        ReadingService s = instance;
+        if (s != null && s.regia.haLibro()) return s.chiave;
+        return c.getSharedPreferences("lettura", MODE_PRIVATE).getString("chiave", "");
+    }
+
     static int[] confiniCorrenti() {
         ReadingService s = instance;
         return s != null ? s.regia.confini() : confiniPendenti;
@@ -406,7 +414,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
     /** di > 0: la pagina rimette in pari un timer già in corso (vedi {@link Regole.Timer#richiesta}).
      *  Passa dalla coda dei comandi, non da quella dell'Activity: se Android la chiude un
      *  istante dopo, la scelta del timer non si perde. */
-    static void timerStatico(Context c, double minuti, boolean capitolo, double di, int[] fini, Runnable fatto) {
+    static void timerStatico(Context c, double minuti, boolean capitolo, double di, int[] fini, String finiDi, Runnable fatto) {
         final Context app = c.getApplicationContext();
         COMANDI.post(() -> {
             try {
@@ -416,7 +424,10 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 // Un timer scelto o disdetto esplicitamente sostituisce la proposta precedente.
                 if (!(di > 0)) app.getSharedPreferences("lettura", MODE_PRIVATE).edit().remove("timerQuando").apply();
                 ReadingService s = instance;
-                if (capitolo && fini != null && fini.length > 0) nuoviConfini(fini); // prima del timer: li usa subito
+                /* prima del timer, che li usa subito. Quelli di un altro libro (a schermo c'è B, ma cuffie
+                   e Auto riprenderanno A) si scartano: il timer vale lo stesso, coi confini che si sanno */
+                if (capitolo && fini != null && fini.length > 0 && Regole.confiniSuoi(finiDi, libroAtteso(app)))
+                    nuoviConfini(fini);
                 if (s == null) pendente = t;
                 else s.regia.impostaTimer(t);
             } catch (Throwable ignored) { }
