@@ -85,6 +85,7 @@ public class VoceVeraTest {
         final UscitaAudio vera = new UscitaAudio();
         volatile long scritti = 0;
         volatile double energia = 0;
+        final java.io.ByteArrayOutputStream audio = new java.io.ByteArrayOutputStream();
         @Override public boolean apri(int hz) { return vera.apri(hz); }
         @Override public int soglia() { return vera.soglia(); }
         @Override public void velocita(float r) { vera.velocita(r); }
@@ -93,7 +94,11 @@ public class VoceVeraTest {
         @Override public void chiudi() { vera.chiudi(); }
         @Override public int scrivi(short[] p, int da, int n) {
             int k = vera.scrivi(p, da, n);
-            for (int i = 0; i < k; i++) energia += (double) p[da + i] * p[da + i];
+            for (int i = da; i < da + k; i++) {
+                energia += (double) p[i] * p[i];
+                audio.write(p[i] & 255);
+                audio.write(p[i] >> 8);
+            }
             if (k > 0) scritti += k;
             return k;
         }
@@ -138,8 +143,57 @@ public class VoceVeraTest {
         double rms = Math.sqrt(spia[0].energia / spia[0].scritti);
         Log.i(T, "volume medio " + rms + " su " + spia[0].scritti + " campioni");
         assertTrue("muta: " + rms, rms > 500);
+        /* 16 bit mono 44100, senza intestazione: la filiera lo conserva, così lo si può ascoltare */
+        try (FileOutputStream o = new FileOutputStream(new File(c.getFilesDir(), "prova.pcm"))) { spia[0].audio.writeTo(o); }
+
+        /* più svelta: stessa frase, già sintetizzata, accelerata dall'AudioTrack */
+        long normale = quando.get(eventi.indexOf("fine f0")) - quando.get(eventi.indexOf("inizio f0"));
+        main.post(() -> { m.velocita(1.5f); m.parla(frasi[0], "v", true); });
+        aspetta("la frase svelta", 30_000, () -> eventi.contains("fine v"));
+        long svelta = quando.get(eventi.indexOf("fine v")) - quando.get(eventi.indexOf("inizio v"));
+        Log.i(T, "a 1x " + normale + " ms, a 1,5x " + svelta + " ms");
+        assertEquals(1.5, (double) normale / svelta, 0.25);
         main.post(m::chiudi);
         SystemClock.sleep(500);
+    }
+
+    /** La rete di Android vera: rinvio di GitHub, annulla a metà, ripresa. Il file è quello di
+     *  sherpa-onnx, che non è una voce: scaricato giusto fino all'ultimo byte, e poi rifiutato. */
+    @Test public void e_scaricamentoDaGitHub_interrottoERipreso() throws Exception {
+        File radice = new File(c.getCacheDir(), "prova-scarico");
+        Magazzino m = new Magazzino(radice, new Magazzino.Pacchetto("x",
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar", 42_076_452L)
+            .con("voce.bin", 1, "00"));
+        try {
+            m.scarica(Long.MAX_VALUE, new Magazzino.Avanzamento() {
+                @Override public void passo(long n, long totali) { if (n > 5_000_000) m.annulla(); }
+                @Override public void preparo() { }
+            });
+            throw new AssertionError("doveva fermarsi");
+        } catch (Magazzino.Guasto g) { assertEquals("annullato", g.motivo); }
+        long aMeta = m.scaricati();
+        Log.i(T, "annullato a " + aMeta);
+        assertTrue(aMeta > 4_000_000 && aMeta < 42_000_000);
+        long[] primo = {-1};
+        String[] sha = {""};
+        try {
+            m.scarica(Long.MAX_VALUE, new Magazzino.Avanzamento() {
+                @Override public void passo(long n, long totali) { if (primo[0] < 0) primo[0] = n; }
+                @Override public void preparo() {
+                    try (FileInputStream in = new FileInputStream(new File(radice, "x.parte"))) {
+                        java.security.MessageDigest d = java.security.MessageDigest.getInstance("SHA-256");
+                        byte[] b = new byte[1 << 16];
+                        for (int n; (n = in.read(b)) > 0; ) d.update(b, 0, n);
+                        sha[0] = new java.math.BigInteger(1, d.digest()).toString(16);
+                    } catch (Exception e) { sha[0] = String.valueOf(e); }
+                }
+            });
+            throw new AssertionError("non è una voce");
+        } catch (Magazzino.Guasto g) { assertEquals("scaricamento", g.motivo); }
+        assertEquals("riprende da dove era", aMeta, primo[0]);
+        assertEquals("a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087", sha[0]);
+        assertEquals(0, m.scaricati());
+        m.elimina();
     }
 
     @Test public void b_collaudoEMisure() throws Exception {

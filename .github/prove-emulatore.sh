@@ -9,8 +9,9 @@ adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-android
 timeout 780 adb shell am instrument -w -r \
   com.mauriziosavio.lettore.test/androidx.test.runner.AndroidJUnitRunner > emulatore/prove.txt 2>&1
 adb logcat -d > emulatore/logcat.txt
+adb exec-out run-as com.mauriziosavio.lettore cat files/prova.pcm > emulatore/prova-44100-mono-16bit.pcm
 grep -E "ProvaVoce" emulatore/logcat.txt
 grep -vE "INSTRUMENTATION_STATUS: (class|current|id|numtests)" emulatore/prove.txt | tail -60
 # am instrument esce sempre con 0: conta quello che dice
-grep -q "^OK (4 tests)" emulatore/prove.txt || { echo "PROVE FALLITE"; exit 1; }
+grep -q "^OK (5 tests)" emulatore/prove.txt || { echo "PROVE FALLITE"; exit 1; }
 ! grep -q "Process crashed\|INSTRUMENTATION_STATUS_CODE: -[34]" emulatore/prove.txt

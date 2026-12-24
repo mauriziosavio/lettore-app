@@ -8,6 +8,12 @@ https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/ (128.774.318
 Stesso archivio, stesso zip byte per byte (a parita' di versione di zlib). L'app non si fida
 dello zip ma dell'impronta di ogni file dentro (VociLettore.java): qui se ne controllano le
 stesse, lette da quel file, cosi' un pacchetto che l'app rifiuterebbe non nasce nemmeno.
+
+Per pubblicarlo (lo fa il proprietario; l'indirizzo e' quello scritto in VociLettore.java, e
+senza --latest=false il sito offrirebbe questo al posto dell'APK):
+
+    gh release create voce-lettore-1 voce-lettore-1.zip -R mauriziosavio/lettore-app --latest=false \\
+        --title "Voce del Lettore" --notes-file AVVISO.txt
 """
 import hashlib
 import pathlib
