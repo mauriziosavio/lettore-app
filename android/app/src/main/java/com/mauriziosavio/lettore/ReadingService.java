@@ -105,6 +105,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
     private AudioFocusRequest afr;
     private volatile boolean distrutto = false; // onDestroy avvenuto: niente più lavoro
     private MotoreSistema motore;
+    private final AudioNostro audioNostro = new AudioNostro(); // per i tasti di cuffie e Bluetooth
     private Regia regia;
 
     private int[] pagine;
@@ -525,6 +526,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
         @Override public void statParte() { ReadingService.this.statParte(); }
         @Override public void statFerma() { ReadingService.this.statFerma(); }
         @Override public int chiediFocus() { return ReadingService.this.chiediFocus(); }
+        @Override public void presentati() { audioNostro.suona(); }
         @Override public void errore(String motivo) {
             LetturaServicePlugin.emitErrore(motivo, regia.pos(), regia.suona());
         }

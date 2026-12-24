@@ -40,6 +40,7 @@ final class Regia implements MotoreVoce.Ascolto {
         void evento(String azione, int i, boolean suona); // verso il JS
         void aggiorna();                                 // primo piano: notifica, sessione, wake lock
         int chiediFocus();                               // il permesso di farsi sentire
+        void presentati();                               // ad Android: siamo noi a suonare (vedi AudioNostro)
         void errore(String motivo);                      // un guasto da far sapere (di norma si è in pausa)
         void frase(int pos);                             // questa frase va alla voce
         void parola(int pos, int da);
@@ -254,6 +255,7 @@ final class Regia implements MotoreVoce.Ascolto {
             if (f == Casa.NEGATO) casa.errore(NIENTE_FOCUS);
             return;
         }
+        casa.presentati();
         casa.evento("stato", pos, true); // conferma subito l'icona ⏸ nel JS
         parla();
     }

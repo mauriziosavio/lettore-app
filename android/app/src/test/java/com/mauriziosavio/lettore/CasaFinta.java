@@ -9,7 +9,7 @@ final class CasaFinta implements Regia.Casa {
     Regia regia;
     int segnalibro = -1, libriFiniti = 0;
     int focus = CONCESSO; // la risposta di Android
-    /** L'ordine delle mosse che contano per Android: primo piano, focus, voce. */
+    /** L'ordine delle mosse che contano per Android: primo piano, focus, audio nostro, voce. */
     final List<String> mosse = new ArrayList<>();
     boolean statAperta = false;
 
@@ -17,6 +17,7 @@ final class CasaFinta implements Regia.Casa {
     @Override public void evento(String azione, int i, boolean suona) { eventi.add(azione + ":" + i + ":" + suona); }
     @Override public void aggiorna() { mosse.add(regia != null && regia.suona() ? "primo piano" : "a riposo"); }
     @Override public int chiediFocus() { mosse.add("focus"); return focus; }
+    @Override public void presentati() { mosse.add("presenti"); }
     @Override public void errore(String motivo) { eventi.add("errore:" + motivo + ":" + regia.suona()); }
     @Override public void frase(int pos) { }
     @Override public void parola(int pos, int da) { eventi.add("parola:" + pos + ":" + da); }

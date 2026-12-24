@@ -181,7 +181,7 @@ public class GuastiTest extends BancoDiProva {
         casa.mosse.clear();
         regia.salta(-1, 0, true);
         orologio.avanza(10);
-        assertEquals(Arrays.asList("primo piano", "focus", "voce"), casa.mosse.subList(0, 3));
+        assertEquals(Arrays.asList("primo piano", "focus", "presenti", "voce"), casa.mosse.subList(0, 4));
     }
 
     @Test public void n6_focusNegatoNonSiLegge() {
@@ -192,6 +192,7 @@ public class GuastiTest extends BancoDiProva {
         assertFalse(regia.suona());
         assertFalse(casa.statAperta);
         assertTrue(casa.ha("errore:focus:false"));
+        assertFalse("niente audio nostro sopra la telefonata", casa.mosse.contains("presenti"));
         regia.focusTornato();
         assertFalse("negato non vuol dire promesso", regia.suona());
     }
