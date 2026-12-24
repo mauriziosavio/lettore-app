@@ -2257,10 +2257,10 @@ function finiTimer(){
   return [...v];
 }
 /* Il servizio può avere in mano un testo senza confini (consegna di prima, Auto col libro salvato):
-   viaggiano col timer, contati nella SUA divisione, e con la chiave: a decidere se valgono è il
-   servizio, che sa quale libro leggerà (qui si può credere che sia un altro). null = ha un altro libro */
+   viaggiano col timer, contati nella SUA divisione, e con la chiave di chi sono. Qui non si può
+   sapere con certezza quale libro leggerà: decide lui, e scarta quelli di un altro */
 function finiPerServizio(){
-  if(!book||!sents.length||!(chiaveServizio?chiaveServizio===book.key:ponte||leggiConsegna()?.k===book.key))return null;
+  if(!book||!sents.length)return null;
   const f=finiTimer(), q=ponteVero(); if(!q)return f;
   const n=q.raw?q.seg.n:q.n;
   return [...new Set(f.map(u=>u+1<sents.length?aNativo(u+1)-1:n-1).filter(v=>v>=0&&v<n))];
