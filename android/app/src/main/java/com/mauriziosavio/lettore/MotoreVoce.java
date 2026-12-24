@@ -1,0 +1,53 @@
+package com.mauriziosavio.lettore;
+
+/**
+ * Una voce che legge ad alta voce. Chi decide COSA leggere, quando ripetere e
+ * quando fermarsi è la {@link Regia}; il motore esegue e riferisce, senza prendere
+ * iniziative. Così si può cambiare motore senza toccare il servizio, e provare la
+ * regia su un computer qualunque con un motore finto.
+ */
+interface MotoreVoce {
+
+    /** Le notizie dal motore. SEMPRE sul thread principale, mai dentro parla(). */
+    interface Ascolto {
+        /** Preparazione conclusa: la voce c'è (true) o il motore non si è legato (false). */
+        void suPronto(boolean ok);
+        /** L'audio del brano ha cominciato a uscire. */
+        void suInizio(String id);
+        /** La voce è arrivata al carattere "da" del brano. */
+        void suParola(String id, int da);
+        /** L'audio del brano è finito davvero (non solo la sintesi). */
+        void suFine(String id);
+        /** Il brano non si è potuto leggere; codice = TextToSpeech.ERROR_*. */
+        void suErrore(String id, int codice);
+    }
+
+    void ascolta(Ascolto a);
+
+    /** Avvia la preparazione (asincrona); innocuo se è già pronto o in corso. */
+    void prepara();
+
+    /** true quando parla() ha senso. */
+    boolean pronto();
+
+    /** true se c'è un'istanza del motore, anche non ancora pronta. */
+    boolean creato();
+
+    /** Velocità dei brani consegnati DA QUI in poi. */
+    void velocita(float r);
+
+    /** Consegna un brano; svuota = butta via quello che c'è in coda. false = rifiutato. */
+    boolean parla(String testo, String id, boolean svuota);
+
+    /** Silenzio subito e coda vuota. */
+    void ferma();
+
+    /** Butta via l'istanza del motore: la prossima prepara() ne crea una nuova. */
+    void chiudi();
+
+    /** Applica la voce scelta dall'utente (se ne ha scelta una). */
+    void applicaVoce();
+
+    /** Torna alla voce di sistema per l'italiano. */
+    void voceDiSistema();
+}

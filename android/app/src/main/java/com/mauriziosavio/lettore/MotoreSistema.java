@@ -1,0 +1,130 @@
+package com.mauriziosavio.lettore;
+
+import android.content.Context;
+import android.media.AudioAttributes;
+import android.os.Handler;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+
+import java.util.Locale;
+
+/**
+ * Il motore di sintesi vocale di Android (android.speech.tts) dietro {@link MotoreVoce}.
+ * Qui c'è SOLO il dialogo con Android, difensivo: nessuna decisione su ripetizioni,
+ * avanzamento o ripieghi, che stanno nella {@link Regia} e hanno le loro prove.
+ */
+final class MotoreSistema implements MotoreVoce {
+    private final Context contesto;
+    private final Handler main;
+    private Ascolto ascolto;
+    private TextToSpeech tts;
+    private boolean pronto = false;
+    private boolean finito = false; // servizio distrutto: non si crea più nulla
+
+    MotoreSistema(Context c, Handler main) {
+        this.contesto = c;
+        this.main = main;
+    }
+
+    @Override public void ascolta(Ascolto a) { ascolto = a; }
+    @Override public boolean pronto() { return tts != null && pronto; }
+    @Override public boolean creato() { return tts != null; }
+
+    @Override
+    public void prepara() {
+        if (tts != null || finito) return;
+        try {
+            /* il riferimento all'istanza creata da QUESTA chiamata: il Runnable sotto
+               esce se nel frattempo il TTS è stato ricreato o il servizio distrutto */
+            final TextToSpeech[] creato = new TextToSpeech[1];
+            creato[0] = new TextToSpeech(contesto, status -> main.post(() -> {
+                final TextToSpeech mio = creato[0];
+                if (finito || mio == null || tts != mio) return;
+                if (status != TextToSpeech.SUCCESS) {
+                    chiudi();
+                    if (ascolto != null) ascolto.suPronto(false);
+                    return;
+                }
+                try {
+                    try { mio.setLanguage(Locale.ITALIAN); } catch (Throwable ignored) { }
+                    applicaVoce(); // la voce italiana scelta dall'utente, se ne ha salvata una
+                    mio.setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+                } catch (Throwable ignored) { }
+                try { mio.setOnUtteranceProgressListener(orecchio(mio)); } catch (Throwable ignored) { }
+                pronto = true;
+                if (ascolto != null) ascolto.suPronto(true);
+            }));
+            tts = creato[0];
+        } catch (Throwable ignored) { }
+    }
+
+    /** I callback di Android arrivano su thread Binder: qui si passa al thread principale,
+     *  scartando quelli di un'istanza già sostituita. */
+    private UtteranceProgressListener orecchio(final TextToSpeech mio) {
+        return new UtteranceProgressListener() {
+            private void porta(java.util.function.Consumer<Ascolto> notizia) {
+                main.post(() -> { if (!finito && tts == mio && ascolto != null) notizia.accept(ascolto); });
+            }
+            @Override public void onStart(String id) { porta(a -> a.suInizio(id)); }
+            @Override public void onDone(String id) { porta(a -> a.suFine(id)); }
+            @Override public void onError(String id) { porta(a -> a.suErrore(id, TextToSpeech.ERROR)); }
+            @Override public void onError(String id, int code) { porta(a -> a.suErrore(id, code)); }
+            @Override public void onRangeStart(String id, int start, int end, int frame) {
+                porta(a -> a.suParola(id, start));
+            }
+        };
+    }
+
+    @Override
+    public void velocita(float r) {
+        try { if (tts != null) tts.setSpeechRate(r); } catch (Throwable ignored) { }
+    }
+
+    @Override
+    public boolean parla(String testo, String id, boolean svuota) {
+        try {
+            return tts != null && tts.speak(testo,
+                svuota ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, id) == TextToSpeech.SUCCESS;
+        } catch (Throwable t) { return false; }
+    }
+
+    @Override
+    public void ferma() {
+        try { if (tts != null) tts.stop(); } catch (Throwable ignored) { }
+    }
+
+    @Override
+    public void chiudi() {
+        TextToSpeech vecchio = tts;
+        tts = null;
+        pronto = false;
+        if (vecchio == null) return;
+        try { vecchio.stop(); } catch (Throwable ignored) { }
+        try { vecchio.shutdown(); } catch (Throwable ignored) { }
+    }
+
+    /** Il servizio muore: chiude e non riapre più. */
+    void distruggi() {
+        finito = true;
+        chiudi();
+    }
+
+    @Override
+    public void applicaVoce() {
+        try {
+            if (tts == null) return;
+            String nome = contesto.getSharedPreferences("lettura", Context.MODE_PRIVATE).getString("voce", "");
+            if (nome == null || nome.isEmpty()) return;
+            for (android.speech.tts.Voice v : tts.getVoices()) {
+                if (nome.equals(v.getName())) { tts.setVoice(v); break; }
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    @Override
+    public void voceDiSistema() {
+        try { if (tts != null) tts.setLanguage(Locale.ITALIAN); } catch (Throwable ignored) { }
+    }
+}
