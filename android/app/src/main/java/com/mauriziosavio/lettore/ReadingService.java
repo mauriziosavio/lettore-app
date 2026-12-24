@@ -361,7 +361,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
     }
 
     /** Salva la voce scelta e, se il servizio è vivo, la applica subito. */
-    static void impostaVoce(Context c, String nome) {
+    static synchronized void impostaVoce(Context c, String nome) {
         try {
             String n = nome == null ? "" : nome;
             SharedPreferences p = c.getSharedPreferences("lettura", MODE_PRIVATE);

@@ -198,6 +198,7 @@
   }
   #vnConsiglio>button:last-child{position:absolute; top:4px; right:4px}
   #vnConsiglio[hidden]{display:none}
+  #vnConsiglio p,#vnVai{max-width:100%; overflow-wrap:anywhere}
   #vnConsiglio p{margin:0; font-size:.84rem; line-height:1.4; color:var(--muted)}
   #vnConsiglio p b{display:block; font-size:.98rem; color:var(--ink); font-weight:650}
   #vnVai{border:0; border-radius:999px; min-height:44px; padding:0 16px; font-size:.9rem; font-weight:650; cursor:pointer; background:var(--accent); color:var(--accent-ink)}
@@ -546,7 +547,9 @@
   #fsVal{flex:1;text-align:center;font-variant-numeric:tabular-nums;color:var(--ink);font-size:.95rem;font-weight:600}
   #lhChips .chip{flex:1}
   #voceRiga{margin:0}
-  #voceRiga:has(#voiceSel[style*="none"]){display:none}
+  /* senza voci non c'è il menu, ma una spiegazione, se c'è, resta */
+  #voceRiga:has(#voiceSel[style*="none"]) .voceSc{display:none}
+  #voceRiga:has(#voiceSel[style*="none"]):has(#voceNota[hidden]){display:none}
   #voiceSel{
     flex:1; min-width:0; min-height:52px; appearance:none; -webkit-appearance:none; text-overflow:ellipsis;
     border:0; background:var(--chip); color:var(--ink);
@@ -559,8 +562,8 @@
   #voceNota{margin:10px 0 0}
   /* voci naturali di Google (solo nell'app): una riga per voce, i pulsanti vanno a capo se serve */
   #vn .nota{margin-bottom:12px}
-  #vnTit:focus{outline:none}
-  #vnLista{list-style:none; margin:0; padding:0; display:grid; gap:8px}
+  #vnTit:focus,#vlTit:focus{outline:none}
+  #vnLista,#vlLista{list-style:none; margin:0; padding:0; display:grid; gap:8px}
   .vnRiga{
     display:flex; align-items:center; flex-wrap:wrap; gap:8px 10px; position:relative; overflow:hidden;
     padding:10px 10px 10px 14px; border-radius:var(--r-m); background:var(--chip);
@@ -570,14 +573,38 @@
   .vnTxt b{display:block; font-size:.95rem; font-weight:600; line-height:1.3}
   .vnTxt small{display:block; font-size:.8rem; line-height:1.4; color:var(--muted); margin-top:2px; font-variant-numeric:tabular-nums}
   .vnRiga .chip{background:var(--paper-3); padding:0 14px; flex:none}
+  .vnRiga .vnA{margin-left:auto} /* se va a capo resta a destra, sotto «Ascolta» */
   .vnRiga .chip.pr{background:var(--accent); color:var(--accent-ink)}
   .vnRiga .chip[aria-disabled=true]{background:none; color:var(--accent); cursor:default; padding:0 8px}
   .vnRiga .chip[hidden],#vnAz [hidden]{display:none}
   .vnBar{position:absolute; left:0; bottom:0; height:3px; width:0; background:var(--accent)}
   #vnAz{display:flex; flex-wrap:wrap; gap:8px; margin-top:10px}
-  #vnAz .chip{display:inline-flex; align-items:center; text-decoration:none}
-  #vnCopia{border:0; background:none; color:var(--muted); font-size:.84rem; min-height:44px; padding:0 4px; text-decoration:underline; text-underline-offset:3px; cursor:pointer}
-  #vnTesto{white-space:pre-wrap; overflow-wrap:anywhere; font-size:.72rem; line-height:1.45; color:var(--muted); user-select:text; -webkit-user-select:text}
+  #vnAz .chip:not([hidden]){display:inline-flex; align-items:center; text-decoration:none}
+  #vnCopia,#vl .discreto{border:0; background:none; color:var(--muted); font-size:.84rem; min-height:44px; padding:0 4px; text-decoration:underline; text-underline-offset:3px; cursor:pointer}
+  #vnTesto,#vlTesto{white-space:pre-wrap; overflow-wrap:anywhere; font-size:.72rem; line-height:1.45; color:var(--muted); user-select:text; -webkit-user-select:text}
+  #vl,#vl button,#toast.azione{overflow-wrap:anywhere}
+  #vl button{max-width:100%; min-width:44px}
+  #vlApri,#vlAz{margin-top:8px}
+  #vlAz{display:flex; flex-wrap:wrap; gap:4px 12px}
+  #vlAvviso{white-space:pre-wrap; color:var(--ink)}
+  #vlTesto{max-height:34dvh; overflow:auto; overscroll-behavior:contain}
+  /* Con i caratteri di sistema grandi anche i comandi sopra le voci devono stare nel foglio. */
+  #ascList:has(#vl:not([hidden])){container-type:inline-size}
+  @container (max-width:15rem){
+    #ascList #rateChips{grid-template-columns:repeat(2,1fr)}
+    #pauseChips{grid-template-columns:1fr}
+    .voceSc{flex-direction:column}
+  }
+  /* Con un foglio aperto il messaggio sta in cima, e il foglio si abbassa quanto basta
+     a non finirci sotto: in basso coprirebbe i comandi. */
+  html.toastSu.toastSu #toast{top:calc(8px + var(--safe-t)); bottom:auto; left:50%; max-width:min(88vw,30rem)}
+  html.toastSu #toast:not(.show){pointer-events:none}
+  html.toastSu #ascCard,html.toastSu #opzCard,html.toastSu #timCard{max-height:min(86dvh,calc(100dvh - var(--toast-posto,0px)))}
+  html.toastSu #tocCard{max-height:min(82dvh,720px,calc(100dvh - var(--toast-posto,0px))); min-height:min(56dvh,480px,calc(100dvh - var(--toast-posto,0px)))}
+  @media (orientation:landscape) and (max-height:520px){
+    html.toastSu #ascCard,html.toastSu #opzCard,html.toastSu #timCard,html.toastSu #tocCard{max-height:calc(100dvh - max(var(--safe-t),var(--toast-posto,0px)))}
+    html.toastSu #tocCard{min-height:calc(100dvh - max(var(--safe-t),var(--toast-posto,0px)))}
+  }
   .azRiga{
     display:flex; align-items:center; gap:14px; width:100%; min-height:56px; padding:8px 14px;
     border:0; border-radius:var(--r-m); background:var(--chip); color:var(--ink); cursor:pointer; text-align:left;
@@ -714,23 +741,23 @@
     html[data-vista="reader"] #toast{left:calc((100% - 320px)/2); bottom:16px; max-width:calc(100vw - 352px)}
   }
 
-  /* ---------- password dei PDF protetti ---------- */
-  #pw{position:fixed; inset:0; z-index:30; display:none; background:var(--scrim); animation:velo .2s ease-out both}
-  #pwCard{
+  /* ---------- password dei PDF protetti e conferma del ripristino ---------- */
+  #pw,#rip{position:fixed; inset:0; z-index:30; display:none; background:var(--scrim); animation:velo .2s ease-out both}
+  #pwCard,#ripCard{
     position:absolute; left:0; right:0; bottom:0; margin:0 auto; width:min(42rem,100%); max-height:86dvh; overflow:auto;
     background:var(--paper-3); border-radius:var(--r-xl) var(--r-xl) 0 0; box-shadow:0 -12px 40px rgba(0,0,0,.28);
     animation:foglio .3s var(--ease) both;
   }
-  #pwCard:focus{outline:none}
-  #pwCard form{padding:2px 20px calc(20px + var(--safe-b))}
-  #pwLab{display:block; font-size:.95rem; line-height:1.45; margin:0 0 12px; overflow-wrap:anywhere}
+  #pwCard:focus,#ripCard:focus{outline:none}
+  #pwCard form,#ripCorpo{padding:2px 20px calc(20px + var(--safe-b))}
+  #pwLab,#ripLab{display:block; font-size:.95rem; line-height:1.45; margin:0 0 12px; overflow-wrap:anywhere}
   #pwInp{flex:1; min-width:0; min-height:52px; border:0; background:var(--chip); color:var(--ink); border-radius:var(--r-m); padding:0 16px; font-size:1rem}
   #pwInp:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
   #pwRiga{display:flex; gap:8px}
   #pwErr{margin:10px 0 0; font-size:.9rem; font-weight:600; min-height:1.4em}
-  #pwAz{display:flex; gap:8px; margin-top:8px}
-  #pwAz .chip{flex:1; min-height:52px; font-size:.95rem}
-  @media (prefers-reduced-motion:reduce){#pw,#pwCard{animation:none}}
+  #pwAz,#ripAz{display:flex; gap:8px; margin-top:8px}
+  #pwAz .chip,#ripAz .chip{flex:1; min-height:52px; font-size:.95rem}
+  @media (prefers-reduced-motion:reduce){#pw,#pwCard,#rip,#ripCard{animation:none}}
 
   /* ---------- segnalibri, dentro il foglio Indice ---------- */
   #tocSchede{display:flex; gap:4px; margin:0 16px 12px; padding:4px; border-radius:var(--r-m); background:var(--chip)}
@@ -863,7 +890,7 @@
       </div>
     </div>
     <div id="vnConsiglio" role="group" aria-labelledby="vnConsT" hidden>
-      <p><b id="vnConsT">Prova una voce più naturale</b>Sono le voci nuove di Google: si scaricano una volta sola.</p>
+      <p><b id="vnConsT">Prova una voce più naturale</b><span id="vnConsP">Sono le voci nuove di Google: si scaricano una volta sola.</span></p>
       <button id="vnVai" type="button">Scegli la voce</button>
       <button id="vnNo" type="button" aria-label="Togli questo consiglio"><span aria-hidden="true">✕</span></button>
     </div>
@@ -976,6 +1003,23 @@
         <pre id="vnTesto" tabindex="0" hidden></pre>
         <div id="vnDice" class="sr" role="status"></div>
       </div>
+      <div id="vl" hidden>
+        <button id="vlApri" type="button" class="discreto" aria-expanded="false" aria-controls="vlCorpo">Un'altra voce, senza Google</button>
+        <div id="vlCorpo" role="group" aria-labelledby="vlTit" hidden>
+          <div class="opzTit" id="vlTit" tabindex="-1">Voce del Lettore</div>
+          <p class="nota">Una voce naturale tutta dentro l'app: dopo lo scaricamento legge senza internet.</p>
+          <p class="nota" id="vlPeso"></p>
+          <p class="nota" id="vlAvviso"></p>
+          <p class="nota" id="vlLenta" hidden>Su questo telefono è un po' lenta: ogni tanto può esserci un'attesa.</p>
+          <ul id="vlLista" role="list"></ul>
+          <div id="vlAz">
+            <button type="button" class="discreto" id="vlElimina" hidden>Elimina la voce del Lettore</button>
+            <button type="button" class="discreto" id="vlLicenze" aria-label="Licenze della voce del Lettore" aria-expanded="false" aria-controls="vlTesto">Licenze</button>
+          </div>
+          <pre id="vlTesto" tabindex="0" hidden></pre>
+          <div id="vlDice" class="sr" role="status"></div>
+        </div>
+      </div>
     </div>
   </div>
 </div>
@@ -1073,6 +1117,19 @@
   </div>
 </div>
 
+<div id="rip" aria-hidden="true">
+  <div id="ripCard" role="dialog" aria-modal="true" aria-labelledby="ripTit" aria-describedby="ripLab">
+    <div class="shHead"><span id="ripTit">Copia di sicurezza del Lettore</span></div>
+    <div id="ripCorpo">
+      <p id="ripLab"></p>
+      <div id="ripAz">
+        <button class="chip" id="ripNo" type="button">Non ora</button>
+        <button class="chip on" id="ripSi" type="button">Ripristina</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="tim" aria-hidden="true">
   <div id="timCard" role="dialog" aria-modal="true" aria-label="Timer di spegnimento">
     <div class="shHead">
@@ -1095,7 +1152,7 @@
 
 <div id="toast" role="status"></div>
 <input type="file" id="copiaInput" accept=".json,application/json,text/plain,application/octet-stream" hidden>
-<input type="file" id="fileInput" accept=".pdf,.docx,.doc,.txt,.epub,.fb2,.zip,application/pdf,application/epub+zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/x-fictionbook+xml,application/x-fictionbook,application/zip,application/octet-stream" hidden>
+<input type="file" id="fileInput" accept=".pdf,.docx,.doc,.txt,.epub,.fb2,.zip,.json,application/json,application/pdf,application/epub+zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/x-fictionbook+xml,application/x-fictionbook,application/zip,application/octet-stream" hidden>
 
 <script>/**
  * @licstart The following is the entire license notice for the
@@ -1247,7 +1304,7 @@ try{
 }catch(e){}
 function saveSettings(){
   try{localStorage.setItem("lettore:settings",JSON.stringify(
-    {rate,voiceName,voceUri,cps1,fs,lh,tema,pause:pausa,mini:playerMini,pron:pron.map(r=>({da:r.da,a:r.a}))}));}catch(e){}
+    {rate,voiceName,voceUri,cps1,fs,lh,tema,pause:pausa,mini:playerMini,pron:pron.map(r=>({da:r.da,a:r.a}))}));}catch(e){return false;} return true;
 }
 function applicaAspetto(){
   const r=document.documentElement;
@@ -1287,8 +1344,16 @@ function consiglioVoci(){ // dove si installano voci migliori, in una riga
   return "";
 }
 const vn={r:null,righe:new Map(),visti:{},n:0,giro:0}; // voci naturali: vedi più sotto
+const vl={r:null,p:null,righe:[],installate:[],n:0,giro:0,aperta:false};
 function notaVoci(migliore){ // solo se il meglio che c'è è una voce di base
-  const t=migliore<3&&!(vn.r&&vn.r.stato==="ok")?consiglioVoci():""; // con le voci naturali qui sotto non serve
+  let t=migliore<3&&vn.r?.stato!=="ok"&&vl.r?.stato!=="ok"?consiglioVoci():"";
+  if(caricaVociApp.manca)t="La voce che avevi scelto adesso non c'è. Scegline un'altra dal menu, o scaricala di nuovo.";
+  /* il guasto si dice se non c'è di meglio da offrire, o se era proprio la voce scelta */
+  if(vl.r?.stato==="nondisponibile"&&(!vnUsabile()||vlScelta(voiceName))&&VL_MOTIVI[vl.r.motivo]){
+    const senzaMenu=voiceSel.style.display==="none";
+    t=vl.r.motivo==="guasta"?"Non riesco ad aprire la voce del Lettore. Riavvia l'app e riprova."
+      :senzaMenu?"La voce del Lettore non funziona su questo telefono. "+consiglioVoci():VL_MOTIVI[vl.r.motivo];
+  }
   $("voceNota").textContent=t; $("voceNota").hidden=!t;
 }
 function refreshVoices(){
@@ -1340,31 +1405,64 @@ const GUAI={ // perché il servizio nativo si è fermato, detto a chi ascolta
   lingua:"La sintesi vocale del telefono non ha la voce italiana. Installala da Impostazioni → Sintesi vocale."
 };
 let chiaveServizio=null; // il libro che il servizio nativo ha in mano ("" = nessuno, null = non si sa)
+/* Una pausa può arrivare dopo il salto successivo. Conta l'ultimo comando
+   per QUEL libro, anche al rientro. Gli APK precedenti non mandano il passo. */
+let passo=0;
+const passi=new Map();
+function prossimoPasso(k){passi.set(k,++passo); return passo;}
+function superato(d){
+  if(!d||!Number.isSafeInteger(d.passo))return false;
+  passo=Math.max(passo,d.passo);
+  return d.passo<(passi.get(d.chiave??book?.key)||0);
+}
 function caricaVociApp(avvio){
+  /* la voce salvata va ridetta al servizio: lo fa la richiesta che arriva per ultima, anche se non è questa */
+  if(avvio&&voiceName)caricaVociApp.daRipristinare=true;
   let p; try{p=CAP.LetturaService.voci();}catch(e){return Promise.resolve();}
+  const giro=caricaVociApp.giro=(caricaVociApp.giro||0)+1;
   return p.then(r=>{
+    if(giro!==caricaVociApp.giro)return;
     const vs=(r&&r.voci)||[];
-    if(!vs.length)return; /* motore TTS senza voci italiane: resta la predefinita */
+    vl.installate=vs.filter(v=>v.lettore);
     voiceSel.innerHTML="";
-    const gGen=document.createElement("optgroup"), gAltre=document.createElement("optgroup");
-    gGen.label="Voci naturali"; gAltre.label="Voci classiche";
+    if(!vs.length){ /* resta la predefinita */
+      voiceSel.style.display="none"; caricaVociApp.manca=false;
+      caricaVociApp.migliore=3; notaVoci(3); vnMostra(); return;
+    }
+    const gGen=document.createElement("optgroup"), gLettore=document.createElement("optgroup"), gAltre=document.createElement("optgroup");
+    gGen.label="Voci naturali"; gLettore.label="Voce del Lettore"; gAltre.label="Voci classiche";
     vs.forEach(v=>{
       const o=document.createElement("option");
       o.value=v.nome; o.textContent=String(v.etichetta).replace("(con internet)","("+RETE+")");
-      (v.generativa?gGen:gAltre).appendChild(o);
+      (v.lettore?gLettore:v.generativa?gGen:gAltre).appendChild(o);
     });
     if(gGen.children.length)voiceSel.appendChild(gGen);
+    if(gLettore.children.length)voiceSel.appendChild(gLettore);
     if(gAltre.children.length)voiceSel.appendChild(gAltre);
     /* scelta dal servizio a scaricamento finito, mentre questa pagina non c'era */
-    if(!voiceName&&r.scelta&&vs.some(v=>v.nome===r.scelta)){voiceName=r.scelta;saveSettings();}
-    if(voiceName&&vs.some(v=>v.nome===voiceName)){
+    const ce=n=>!!n&&vs.some(v=>v.nome===n);
+    if(!voiceName&&ce(r.scelta)){voiceName=r.scelta;saveSettings();}
+    const scelta=voiceName||r.scelta||"";
+    caricaVociApp.manca=!!scelta&&!ce(scelta);
+    if(ce(voiceName)){
       voiceSel.value=voiceName;
-      if(avvio)CAP.LetturaService.setVoce({nome:voiceName,anteprima:false}).catch(()=>{});
+      if(caricaVociApp.daRipristinare||r.scelta!==undefined&&r.scelta!==voiceName)
+        CAP.LetturaService.setVoce({nome:voiceName,anteprima:false}).catch(()=>{});
+      caricaVociApp.daRipristinare=false;
     }else{
-      const p=vs.find(v=>v.predefinita); if(p)voiceSel.value=p.nome;
+      /* Il menu mostra chi legge davvero, se il servizio lo dice. Se la scelta manca e
+         non lo dice, non se ne indica un'altra a caso: meglio scriverlo. */
+      const ora=ce(r.inUso)?r.inUso:!scelta&&vs.find(v=>v.predefinita)?.nome;
+      if(ora)voiceSel.value=ora;
+      else{
+        const o=document.createElement("option");
+        o.value=""; o.disabled=true; o.dataset.finta="1";
+        o.textContent=scelta?"Voce scelta non disponibile":"Voce del telefono";
+        voiceSel.insertBefore(o,voiceSel.firstChild); o.selected=true;
+      }
     }
     voiceSel.style.display="";
-    caricaVociApp.migliore=Math.max(...vs.map(v=>v.generativa?3:qualitaVoce({name:String(v.nome)})));
+    caricaVociApp.migliore=Math.max(...vs.map(v=>v.generativa||v.lettore?3:qualitaVoce({name:String(v.nome)})));
     notaVoci(caricaVociApp.migliore);
     vnMostra();
   }).catch(()=>{});
@@ -1399,6 +1497,8 @@ if(CAP){ /* nell'APK le voci sono quelle del TTS di Android: le chiediamo al plu
   try{
     CAP.LetturaService.addListener("mediaAction",d=>{
       if(!d)return;
+      if(d.azione==="scaricamento"&&d.id==="lettore-it"){vlNotizia(d);return;} // indipendente dal libro
+      if(["pos","stato","parola","timer"].includes(d.azione)&&superato(d))return;
       if(typeof d.chiave==="string")chiaveServizio=d.chiave;
       if(d.azione==="file"){arrivaFile(d);return;}
       if(d.azione==="timer"){ // si è fermato da solo, a fine frase o a fine capitolo, qualunque libro leggesse
@@ -1472,7 +1572,8 @@ if(CAP){ /* nell'APK le voci sono quelle del TTS di Android: le chiediamo al plu
 voiceSel.addEventListener("change",()=>{
   fermaProva();
   if(CAP){ /* voce del TTS Android: la applica il servizio; da fermo fa sentire un'anteprima */
-    voiceName=voiceSel.value; saveSettings(); vnMostra();
+    if(!voiceSel.value)return;
+    voiceName=voiceSel.value; saveSettings(); vnSceltaFatta(); vnMostra();
     if(playing)try{CAP.LetturaService.setVoce({nome:voiceName,anteprima:false}).catch(()=>{});}catch(e){}
     else provaNativa();
     return;
@@ -1501,10 +1602,14 @@ function fermaProva(){ // true = c'era una prova in corso
 /* la dice il plugin; alla fine arriva l'evento "anteprima". Con riga = una voce naturale
    che si vuole solo sentire: la scelta non cambia */
 function provaNativa(riga){
-  provaOn={nome:riga||voiceSel.value,riga:riga}; provaBtn();
+  const nome=riga||voiceSel.value;
+  if(!nome){toast("Prima scegli una voce dal menu.");return;}
+  /* se il menu mostra una voce di ripiego, sentirla non deve farla diventare la scelta */
+  const solo=!!riga||!!voiceName&&nome!==voiceName;
+  provaOn={nome,riga}; provaBtn();
   const mia=provaOn, basta=()=>{if(provaOn===mia){provaOn=null;provaBtn();}};
   setTimeout(basta,30000); // se l'evento non arrivasse mai
-  try{CAP.LetturaService.setVoce({nome:provaOn.nome,anteprima:true,...(riga?{prova:true}:{}),testo:testoDaLeggere(PROVA_VOCE),rate:rate}).catch(basta);}catch(e){basta();}
+  try{CAP.LetturaService.setVoce({nome:provaOn.nome,anteprima:true,...(solo?{prova:true}:{}),testo:testoDaLeggere(PROVA_VOCE),rate:rate}).catch(basta);}catch(e){basta();}
 }
 function pausaPerProva(){ // due voci insieme non si capiscono
   if(!playing)return;
@@ -1547,11 +1652,16 @@ const VN_MOTIVI={
 const vnNaturale=n=>/-x-star\d\d-local$/.test(String(n)), vnConsiglioTolto=()=>{try{return localStorage.getItem("lettore:consiglioVoce")==="tolto";}catch(e){return false;}};
 function vnTogliConsiglio(){try{localStorage.setItem("lettore:consiglioVoce","tolto");}catch(e){}}
 const vnAperto=()=>$("asc").style.display==="block";
-/* chiede com'è adesso. Le notizie arrivate mentre si aspettava la risposta sono più fresche di lei */
+function vnUsabile(){return vn.r?.stato==="ok"&&[...vn.righe.values()].some(v=>v.stato!=="no");}
 function vnAggiorna(){
+  const google=vnGoogle();
+  return Promise.all([google,vlAggiorna(google)]);
+}
+/* chiede com'è adesso. Le notizie arrivate mentre si aspettava la risposta sono più fresche di lei */
+function vnGoogle(){
   if(!CAP||typeof CAP.LetturaService.vociNaturali!=="function")return Promise.resolve();
   const da=vn.n, giro=++vn.giro;
-  clearTimeout(vn.t);
+  clearTimeout(vn.t); vn.t=0;
   let p; try{p=CAP.LetturaService.vociNaturali();}catch(e){return Promise.resolve();}
   return p.then(r=>{
     if(giro!==vn.giro||!r)return;
@@ -1578,7 +1688,7 @@ function vnNotizia(d){
   const nome="«"+(v&&v.etichetta||d.etichetta||"Voce naturale")+"»";
   if(d.stato==="pronta"){
     /* scelta = non ce n'era una: il servizio la usa già */
-    if(d.scelta){voiceName=d.id;saveSettings();}
+    if(d.scelta&&!voiceName){voiceName=d.id;saveSettings();}
     caricaVociApp().then(vnAggiorna); // con una spesso arrivano anche le altre
     if(voiceName===d.id){vnTogliConsiglio();toast(nome+" è pronta: da ora si legge con questa voce.",5000);}
     else toast(nome+" è pronta.",9000,{testo:"Usa",fn:()=>vnUsa(d.id)});
@@ -1587,16 +1697,30 @@ function vnNotizia(d){
   if(d.motivo&&!vnAperto())toast(nome+". "+(VN_MOTIVI[d.motivo]||VN_MOTIVI.riprova),7000);
   if(!v)vnAggiorna();
 }
+/* la voce che manca non si cita più, appena se ne sceglie un'altra */
+function vnSceltaFatta(){
+  voiceSel.querySelector("option[data-finta]")?.remove();
+  if(caricaVociApp.manca){caricaVociApp.manca=false; notaVoci(caricaVociApp.migliore);}
+}
 function vnUsa(id){
   fermaProva();
   voiceName=id; saveSettings(); vnTogliConsiglio();
   try{CAP.LetturaService.setVoce({nome:id,anteprima:false}).catch(()=>{});}catch(e){}
-  voiceSel.value=id;
-  if(voiceSel.value!==id)caricaVociApp();
+  /* un valore che il menu non ha ancora lo lascerebbe senza nessuna voce */
+  if([...voiceSel.options].some(o=>o.value===id)){voiceSel.value=id; vnSceltaFatta();}
+  else caricaVociApp();
   vnMostra();
-  const v=vn.righe.get(id); toast("Da ora si legge con «"+(v?v.etichetta:"la voce naturale")+"».");
+  const v=vn.righe.get(id)||vl.righe.find(x=>x.id===id);
+  if(toastEl.contains(document.activeElement)){ // «Usa» sta per sparire col messaggio
+    const a=vnAperto()&&v?.li?.querySelector(".vnA");
+    (a&&a.offsetHeight?a:vnRifugio()).focus({preventScroll:true});
+  }
+  toast("Da ora si legge con «"+(v?v.etichetta:"la voce naturale")+"».");
 }
 function vnDescrivi(v){
+  if(v.pacchetto&&VL_MOTIVI[v.motivo])return VL_MOTIVI[v.motivo];
+  if(v.lettore&&v.stato!=="pronta"&&v.stato!=="inscaricamento")
+    return VL_RIGA[v.motivo||v.stato]||VN_MOTIVI[v.motivo]||"Non disponibile. Scegli un'altra voce.";
   if(v.stato==="inscaricamento")return v.motivo==="preparo"?"Scaricata, la preparo…"
     :v.motivo==="sistema"?"Google la sta ancora scaricando."
     :v.motivo==="programmato"?"Google la scaricherà appena può, di solito col Wi‑Fi."
@@ -1606,6 +1730,7 @@ function vnDescrivi(v){
   return v.stato==="scaricabile"?"Da scaricare":VN_MOTIVI.riprova;
 }
 function vnTocca(v){ // il pulsante principale della riga, secondo lo stato
+  if(v.pacchetto){vlTocca(v);return;}
   const p=CAP.LetturaService, manda=(m)=>{try{p[m]({id:v.id}).catch(()=>vnAggiorna());}catch(e){vnAggiorna();}};
   if(v.stato==="pronta"){if(voiceSel.value!==v.id)vnUsa(v.id);}
   else if(v.stato==="inscaricamento"){if(!v.motivo||v.motivo==="programmato")manda("annullaScaricamento");}
@@ -1621,20 +1746,44 @@ function vnRiga(v){
   });
 }
 function vnScrivi(el,t){if(el.textContent!==t)el.textContent=t;}
+/* dove mettere il fuoco quando quello che lo aveva sparisce */
+function vnRifugio(){
+  const f=["asc","opz","toc","tim"].map($).find(el=>el.style.display==="block");
+  return f?f.firstElementChild:$("dropZone").getClientRects().length?$("dropZone"):$("ascBtn");
+}
 function vnMostra(){
+  const f=document.activeElement, sez=f?.closest?.("#vl,#vn,#vnConsiglio");
+  vnDisegna();
+  if(!sez||sez.id!=="vnConsiglio"&&!vnAperto()||f.getClientRects().length)return;
+  if(document.activeElement!==f&&document.activeElement!==document.body)return; // già spostato
+  const tit=sez.id!=="vnConsiglio"&&$(sez.id+"Tit");
+  (tit&&tit.getClientRects().length?tit:vnRifugio()).focus({preventScroll:true});
+}
+function vnDisegna(){
   if(!CAP)return;
   const r=vn.r, si=!!r&&(r.stato==="ok"||!!r.atteso), box=$("vn"), ok=si&&r.stato==="ok";
   box.hidden=!si;
-  const naturaleInUso=vnNaturale(voiceSel.value);
-  if(naturaleInUso&&vn.r)vnTogliConsiglio();
-  $("vnConsiglio").hidden=!ok||naturaleInUso||vnConsiglioTolto()||![...vn.righe.values()].some(v=>v.stato!=="no");
+  const google=vnUsabile(), lettore=vl.r?.stato==="ok"&&!!vl.p;
+  const naturaleInUso=vnNaturale(voiceSel.value)||voiceSel.selectedOptions[0]?.parentElement.label==="Voci naturali"||vlScelta(voiceSel.value);
+  if(naturaleInUso&&!caricaVociApp.manca&&(r||lettore))vnTogliConsiglio();
+  $("vnConsiglio").hidden=!(google||lettore&&vl.p.motivo!=="telefono")||naturaleInUso||vnConsiglioTolto();
+  vnScrivi($("vnConsP"),google?"Sono le voci nuove di Google: si scaricano una volta sola.":"È dentro Lettore: si scarica una volta sola.");
+  $("vl").hidden=!lettore;
+  if(lettore)vlMostra(google);
   if(!si)return;
   vnScrivi($("vnNota"),ok?"Voci nuove di Google, molto più umane. Funzionano sul telefono, senza internet dopo lo scaricamento.":VN_MOTIVI[r.motivo]||VN_MOTIVI.riprova);
   $("vnStore").hidden=ok||r.motivo!=="aggiorna";
   $("vnRiprova").hidden=ok||["telefono","android","lingua"].includes(r.motivo);
   const lista=$("vnLista"); lista.hidden=!ok;
+  const inCorso=vnDisegnaRighe(lista,vn.righe,$("vnTit"));
+  /* se scarica il sistema, o un'altra app, non arrivano notizie: si guarda ogni tanto, solo col foglio aperto */
+  /* la scadenza già fissata resta: le notizie del Lettore sono più fitte di così e la rimanderebbero sempre */
+  if(inCorso&&vnAperto())vn.t=vn.t||setTimeout(vnAggiorna,4000); // vnGoogle, quando parte, la azzera
+  else{clearTimeout(vn.t); vn.t=0;}
+}
+function vnDisegnaRighe(lista,righe,titolo){
   let k=0, inCorso=false;
-  vn.righe.forEach(v=>{
+  righe.forEach(v=>{
     if(!v.li)vnRiga(v);
     if(lista.children[k]!==v.li)lista.insertBefore(v.li,lista.children[k]||null);
     k++;
@@ -1644,21 +1793,192 @@ function vnMostra(){
     vnScrivi(li.querySelector("b"),v.etichetta||v.id); vnScrivi(li.querySelector("small"),vnDescrivi(v));
     li.querySelector(".vnBar").style.width=scarica&&v.percento>=0?v.percento+"%":"0";
     const a=li.querySelector(".vnA"), p=li.querySelector(".vnP"), aspetta=scarica&&!!v.motivo&&v.motivo!=="programmato";
-    const testo=uso?"In uso":v.stato==="pronta"?"Usa":aspetta?"Attendi":scarica?"Annulla":v.motivo?"Riprova":"Scarica";
-    const via=v.stato==="no"&&!["nonvisibile","altromotore","riprova"].includes(v.motivo);
-    if((via&&document.activeElement===a)||(v.stato!=="pronta"&&document.activeElement===p))$("vnTit").focus({preventScroll:true});
+    const testo=uso?"In uso":v.stato==="pronta"?"Usa":aspetta?"Attendi":scarica?"Annulla":
+      v.pacchetto?(v.scaricati>0?"Riprendi":"Scarica"):v.motivo?"Riprova":"Scarica";
+    /* una singola voce del Lettore non si scarica da sola: non pronta = niente pulsante */
+    const via=v.lettore?v.stato!=="pronta":v.stato==="no"&&!["nonvisibile","altromotore","riprova"].includes(v.motivo);
+    if((via&&document.activeElement===a)||(v.stato!=="pronta"&&document.activeElement===p))titolo.focus({preventScroll:true});
     a.hidden=via; vnScrivi(a,testo);
     a.setAttribute("aria-label",testo+(uso?": ":" la voce ")+v.etichetta);
-    a.classList.toggle("pr",testo==="Usa"||testo==="Scarica"||testo==="Riprova");
+    if(v.pacchetto&&!scarica)a.setAttribute("aria-describedby","vlPeso vlAvviso"); else a.removeAttribute("aria-describedby");
+    a.classList.toggle("pr",testo==="Usa"||testo==="Scarica"||testo==="Riprova"||testo==="Riprendi");
     if(uso||aspetta)a.setAttribute("aria-disabled","true"); else a.removeAttribute("aria-disabled"); // non "disabled": perderebbe il focus
     p.hidden=v.stato!=="pronta"; vnScrivi(p,prova?"Ferma":"Ascolta");
     p.setAttribute("aria-label",(prova?"Ferma la prova: ":"Ascolta la voce ")+v.etichetta);
   });
-  /* se scarica il sistema, o un'altra app, non arrivano notizie: si guarda ogni tanto, solo col foglio aperto */
-  clearTimeout(vn.t);
-  if(inCorso&&vnAperto())vn.t=setTimeout(vnAggiorna,4000);
+  return inCorso;
 }
+
+/* Voce del Lettore (solo app): uno scaricamento per tutte le voci. */
+const VL_MOTIVI={
+  rete:VN_MOTIVI.rete, spazio:VN_MOTIVI.spazio,
+  scaricamento:"Lo scaricamento si è interrotto. Riprova fra poco.",
+  guasta:"La voce è danneggiata. Scaricala di nuovo.",
+  telefono:"Questa voce non funziona su questo telefono. Scegli un'altra voce nel menu."
+};
+const VL_RIGA={ // una sola voce del pacchetto che non si può usare
+  guasta:"È danneggiata. Elimina la voce del Lettore e scaricala di nuovo.",
+  scaricabile:"Manca sul telefono. Elimina la voce del Lettore e scaricala di nuovo.",
+  telefono:"Non funziona su questo telefono. Scegli un'altra voce."
+};
+/* dal nome, senza aspettare gli elenchi: subito dopo lo scaricamento possono essere ancora per strada */
+function vlScelta(nome){
+  return !!nome&&(String(nome).startsWith("lettore-it-")||nome===vl.p?.voce
+    ||vl.installate.some(v=>v.nome===nome)||!!vl.r?.voci?.some(v=>(v.nome||v.id)===nome));
+}
+async function vlAggiorna(google){
+  if(!CAP||typeof CAP.LetturaService.voceLettore!=="function")return;
+  const giro=++vl.giro, da=vl.n;
+  let r; try{r=await CAP.LetturaService.voceLettore();}catch(e){return;} // APK precedente
+  if(!vn.r)await google; // al primo elenco si sa così se partire chiusa
+  if(!r||giro!==vl.giro||(da!==vl.n&&vl.r?.stato==="ok"))return;
+  vl.r=r;
+  if(da===vl.n){
+    const p=r.pacchetto;
+    const voce=p?.stato==="pronta"&&vl.p?.voce; // la voce consigliata la dice solo la notizia
+    vl.p=p&&{...p,motivo:p.motivo||r.motivo||"",...(voce?{voce}:{})};
+    vl.lenta=p?.stato==="pronta"&&(r.lenta||p.lenta||vl.lenta);
+  }
+  if(caricaVociApp.migliore!==undefined)notaVoci(caricaVociApp.migliore);
+  vnMostra();
+}
+function vlMostra(google){
+  const r=vl.r, p=vl.p, apri=$("vlApri"), elimina=$("vlElimina");
+  const stato=p.motivo==="preparo"?"inscaricamento":p.motivo==="telefono"?"no":VL_MOTIVI[p.motivo]?"scaricabile":p.stato;
+  const pronta=stato==="pronta";
+  const fuoco=document.activeElement;
+  if(google&&$("vlCorpo").contains(fuoco))vl.aperta=true; // non si chiude sotto il dito di chi ci sta
+  apri.hidden=!google;
+  $("vlCorpo").hidden=google&&!vl.aperta;
+  apri.setAttribute("aria-expanded",!$("vlCorpo").hidden);
+  if(!google&&fuoco===apri&&vnAperto())$("vlTit").focus({preventScroll:true});
+  const mb=n=>Math.round(n/1048576)+" MB";
+  vnScrivi($("vlPeso"),"Da scaricare: "+mb(r.peso)+". Sul telefono occupa "+mb(r.occupa)+".");
+  vnScrivi($("vlAvviso"),r.avviso||"");
+  $("vlAvviso").hidden=pronta;
+  $("vlLenta").hidden=!vl.lenta;
+  let voci=r.voci?.length?r.voci:vl.installate;
+  if(pronta&&!voci.length&&p.voce)voci=[{nome:p.voce,etichetta:"Voce del Lettore"}]; // in attesa di voci()
+  /* gli stati voce per voce valgono se l'elenco è stato preso a pacchetto pronto: uno di prima è superato */
+  const inventario=r.pacchetto?.stato==="pronta";
+  const righe=pronta?voci.map(v=>({id:v.nome||v.id,etichetta:v.etichetta,lettore:true,
+      stato:inventario&&v.stato||"pronta",motivo:inventario&&v.motivo||""})):
+    [{...p,stato,pacchetto:true,etichetta:r.pacchetto?.etichetta||"Voce del Lettore",
+      percento:p.percento>=0?p.percento:Math.min(100,Math.floor(100*(p.scaricati||0)/r.peso)||0)}];
+  /* Lo stesso pulsante passa da Scarica ad Annulla, Attendi e poi Usa. */
+  const sposta=!pronta&&(document.activeElement===elimina||vl.righe.slice(1).some(v=>v.li.contains(document.activeElement)));
+  while(vl.righe.length>righe.length)vl.righe.pop().li.remove();
+  righe.forEach((v,i)=>{
+    const riga=vl.righe[i]||(vl.righe[i]={});
+    Object.assign(riga,{pacchetto:false,lettore:false,motivo:"",scaricati:0,percento:undefined},v);
+  });
+  vnDisegnaRighe($("vlLista"),vl.righe,$("vlTit"));
+  if(!pronta&&vl.timer)vlDisarma();
+  elimina.hidden=!pronta;
+  if(sposta)vl.righe[0].li.querySelector(".vnA").focus({preventScroll:true});
+}
+function vlNotizia(d){
+  const cambia=vl.p?.stato!==d.stato||vl.p?.motivo!==d.motivo;
+  vl.p=d; vl.n++; vl.lenta=!!d.lenta||d.motivo==="lenta"; // il nativo lo scrive nel motivo
+  /* un esito, non un avanzamento: supera le risposte che si stanno aspettando */
+  if(d.stato!=="inscaricamento"||d.motivo==="preparo")vl.esiti=(vl.esiti||0)+1;
+  vnMostra();
+  if(d.stato==="pronta"){
+    const nome=d.voce||vl.righe[0]?.id, scelta=d.scelta&&nome&&(!voiceName||voiceName===nome);
+    $("vlDice").textContent="";
+    if(scelta){voiceName=nome;saveSettings();vnTogliConsiglio();}
+    caricaVociApp(); vlAggiorna(); // l'elenco di prima non sa com'è finita voce per voce
+    if(scelta)toast("La voce del Lettore è pronta: da ora si legge con questa voce.",5000);
+    else{
+      toast("La voce del Lettore è pronta.",9000,nome&&{testo:"Usa",fn:()=>vnUsa(nome)});
+      if(nome)toastEl.querySelector(".tAz").setAttribute("aria-label","Usa la voce "+(vl.righe.find(v=>v.id===nome)?.etichetta||"del Lettore"));
+    }
+  }else{
+    const errore=VL_MOTIVI[d.motivo];
+    if(cambia)$("vlDice").textContent=errore||vnDescrivi(d);
+    if(errore&&(!vnAperto()||$("vlCorpo").hidden))toast(errore,7000);
+  }
+}
+async function vlTocca(v){
+  if(v.motivo==="preparo"||v.motivo==="telefono")return;
+  const annulla=v.stato==="inscaricamento", servizio=CAP.LetturaService;
+  if(!annulla)vlNotizia({stato:"inscaricamento",motivo:"",scaricati:v.scaricati});
+  const da=vl.n, esiti=vl.esiti;
+  let r; try{r=await (annulla?servizio.annullaVoceLettore():servizio.scaricaVoceLettore());}catch(e){}
+  if(esiti!==vl.esiti)return; // il servizio ha già detto com'è finita
+  if(annulla){
+    if(r?.ok)vlAggiorna();
+    else toast("Non sono riuscito ad annullare lo scaricamento. Riprova.");
+  }else if(!r?.ok&&da===vl.n) // un avanzamento arrivato nel frattempo dice che sta scaricando
+    vlNotizia({stato:"scaricabile",motivo:"scaricamento",scaricati:v.scaricati});
+}
+function vlDisarma(){
+  clearTimeout(vl.timer); vl.timer=null;
+  vnScrivi($("vlElimina"),"Elimina la voce del Lettore");
+}
+async function vlElimina(){
+  if(vl.elimino||vl.p?.stato!=="pronta")return;
+  if(!vl.timer||Date.now()>=vl.scade){
+    clearTimeout(vl.timer); vl.scade=Date.now()+5000;
+    vnScrivi($("vlElimina"),"Elimina tutte le voci del Lettore?");
+    vl.timer=setTimeout(vlDisarma,5000); return;
+  }
+  vlDisarma(); vl.elimino=true;
+  if(provaOn&&vlScelta(provaOn.nome))fermaProva();
+  let r; try{r=await CAP.LetturaService.eliminaVoceLettore();}catch(e){}
+  vl.elimino=false;
+  if(!r?.ok){toast("Non sono riuscito a eliminare la voce. Riprova.");return;}
+  const usata=vlScelta(voiceName)||vlScelta(voiceSel.value);
+  if(vlScelta(voiceName)){voiceName=null;saveSettings();}
+  vlNotizia({stato:"scaricabile",motivo:""});
+  caricaVociApp();
+  toast("Voci del Lettore eliminate."+(!usata?"":playing?" La lettura continua con la voce del telefono."
+    :" Quando tocchi ▶ leggerà la voce del telefono."),5000);
+}
+async function vlLicenze(){
+  const pre=$("vlTesto");
+  if(!pre.textContent){
+    let r; try{r=await CAP.LetturaService.voceLettore({licenze:true});}catch(e){}
+    if(!r?.licenze){toast("Non riesco a leggere le licenze. Riprova.");return;}
+    pre.textContent=r.licenze;
+  }
+  pre.hidden=!pre.hidden;
+  $("vlLicenze").setAttribute("aria-expanded",!pre.hidden);
+  if(!pre.hidden)pre.scrollIntoView({block:"nearest"});
+}
+/* ---- messaggio con un foglio aperto: in cima, e il foglio gli lascia il posto ---- */
+function toastPosto(){
+  const radice=document.documentElement, f=["asc","opz","toc","tim"].map($).find(el=>el.style.display==="block");
+  radice.classList.toggle("toastSu",!!f);
+  if(!f)return;
+  const card=f.firstElementChild, lista=card.querySelector("#ascList,#opzList,#tocList,#timList");
+  const prima=card.offsetTop, scorso=lista?lista.scrollTop:0; // letti prima: allargando il foglio il browser li ritocca
+  radice.style.setProperty("--toast-posto",(toastEl.classList.contains("show")?toastEl.offsetTop+toastEl.offsetHeight+8:0)+"px");
+  const scesa=card.offsetTop-prima; // quello che si stava per toccare resta sotto il dito
+  if(scesa&&lista)lista.scrollTop=scorso+scesa;
+}
+(function(){
+  if(!window.MutationObserver)return;
+  let conFuoco=null; // il pulsante del messaggio che aveva il fuoco, per quando sparisce
+  toastEl.addEventListener("focusin",e=>{conFuoco=e.target;});
+  const m=new MutationObserver(()=>{
+    toastPosto();
+    if(conFuoco&&!conFuoco.isConnected){
+      conFuoco=null;
+      if(document.activeElement===document.body)vnRifugio().focus({preventScroll:true});
+    }
+  });
+  m.observe(toastEl,{attributes:true,childList:true,characterData:true,subtree:true});
+  m.observe(document.documentElement,{attributeFilter:["class"]}); // «fermo»: un foglio si apre o si chiude
+  if(window.ResizeObserver)new ResizeObserver(toastPosto).observe(toastEl);
+})();
 if(CAP){
+  $("vlApri").addEventListener("click",()=>{
+    vl.aperta=!vl.aperta; vlDisarma(); vnMostra();
+    if(vl.aperta)$("vl").scrollIntoView({block:"start"});
+  });
+  $("vlElimina").addEventListener("click",vlElimina);
+  $("vlLicenze").addEventListener("click",vlLicenze);
   $("vnRiprova").addEventListener("click",vnAggiorna);
   $("vnCopia").addEventListener("click",()=>{
     let p; try{p=CAP.LetturaService.dettagliVoci({copia:true});}catch(e){return;}
@@ -1669,8 +1989,10 @@ if(CAP){
   });
   $("vnNo").addEventListener("click",()=>{vnTogliConsiglio();vnMostra();$("dropZone").focus({preventScroll:true});});
   $("vnVai").addEventListener("click",e=>{
+    const id=vnUsabile()?"vn":"vl";
+    if(id==="vl")vl.aperta=true;
     apriVoce(e.currentTarget);
-    $("vn").scrollIntoView({block:"start"}); $("vnTit").focus({preventScroll:true});
+    $(id).scrollIntoView({block:"start"}); $(id+"Tit").focus({preventScroll:true});
   });
   document.addEventListener("visibilitychange",()=>{if(!document.hidden&&vnAperto())vnAggiorna();}); // di ritorno dal Play Store
 }
@@ -1689,7 +2011,7 @@ document.querySelectorAll("#rateChips .chip").forEach(ch=>{
     etaAggiorna(); // il tempo rimasto dipende dalla velocità scelta
     /* nell'APK va sempre e solo la velocità: vale anche da fermo (se si riparte dalla
        notifica o dall'auto) e se il servizio sta leggendo un altro libro, che non si sposta */
-    if(CAP){try{CAP.LetturaService.salta({a:-1,rate:rate,leggi:false,chiave:book?book.key:""}).catch(()=>{});}catch(e){}}
+    if(CAP){try{CAP.LetturaService.salta({a:-1,rate,chiave:book?book.key:"",passo:prossimoPasso(book?book.key:"")}).catch(()=>{});}catch(e){}}
     else if(playing)riconsegna();
   });
 });
@@ -1715,6 +2037,24 @@ let sleepAt=0; // istante (ms) in cui fermarsi; 0 = nessun conto dei minuti
 let sleepCap=false; // fermarsi alla fine del capitolo
 let sleepMin=0; // i minuti scelti: servono a riproporli
 let sleepUltimo=null; // {min,quando}: il timer che ha appena fermato la lettura (min "cap" = capitolo)
+/* I secondi rimasti non dicono quanti minuti riproporre. Il servizio
+   ricorda anche la scadenza persa mentre la pagina non c'era. */
+let timerNativo=false, ultimaScadenza=0;
+function timerDaServizio(p){
+  if(!p||typeof p.timer!=="number")return;
+  const ora=Date.now(), f=p.timerFinito;
+  timerNativo=typeof p.timerDi==="number";
+  sleepAt=p.timer>0?ora+p.timer*1000:0;
+  if(typeof p.timerCapitolo==="boolean")sleepCap=p.timerCapitolo;
+  if(timerNativo)sleepMin=p.timerDi;
+  if(sleepAt||sleepCap)sleepUltimo=null;
+  else if(f&&f.fa>=0&&f.fa<15*60000&&(f.capitolo||f.di>0)&&ora-f.fa>ultimaScadenza+1000){
+    // Lo stesso getPos al rientro non deve ripetere un'offerta già consumata.
+    ultimaScadenza=ora-f.fa;
+    sleepUltimo={min:f.capitolo?"cap":f.di,quando:ultimaScadenza};
+  }
+  sleepChip();
+}
 function sleepChip(){
   const min=sleepAt>Date.now(), on=min||sleepCap;
   const testo=min?Math.max(1,Math.ceil((sleepAt-Date.now())/60000))+" min":sleepCap?"Fine cap.":"Timer";
@@ -1726,20 +2066,21 @@ function sleepChip(){
 }
 function setSleep(min,quiet){ // minuti, "cap" = alla fine del capitolo, 0 = spento
   sleepCap=min==="cap"; sleepMin=sleepCap?0:+min||0; sleepUltimo=null;
+  ultimaScadenza=Date.now();
   sleepAt=sleepMin>0?Date.now()+sleepMin*60000:0;
   if(CAP){try{CAP.LetturaService.timer(sleepCap?{minuti:0,fineCapitolo:true}:{minuti:sleepMin}).catch(()=>{});}catch(e){}}
   sleepChip();
   if(!quiet)toast(sleepCap?"La lettura si fermerà da sola alla fine del capitolo."
     :sleepMin>0?"La lettura si fermerà da sola tra "+sleepMin+" minuti, a fine frase.":"Timer di spegnimento annullato.");
 }
-/* Con la frase i finisce un capitolo? Uno di una o due frasi sole («Parte prima», e subito
-   sotto «Capitolo 1») non è una fine: stessa regola in Regole.fineCapitolo del servizio. */
+/* Solo due titoli consecutivi si uniscono: basta una frase di corpo
+   dopo il titolo per poter fermarsi, come in Regole.fineCapitolo. */
 function fineCapitoloA(i){
   if(i>=sents.length-1)return true;
   let lo=0,hi=capitoli.length-1;
   while(lo<=hi){
     const m=(lo+hi)>>1, c=capitoli[m].i;
-    if(c===i+1)return c-(m?capitoli[m-1].i:0)>2;
+    if(c===i+1)return m?c-capitoli[m-1].i>1:c>0;
     if(c<i+1)lo=m+1; else hi=m-1;
   }
   return false;
@@ -1779,6 +2120,7 @@ sleepChip();
 function timerFatto(dillo){
   if(!sleepAt&&!sleepCap)return;
   const cap=sleepCap; sleepUltimo=dillo?{min:cap?"cap":sleepMin||30,quando:Date.now()}:null;
+  if(dillo)ultimaScadenza=sleepUltimo.quando;
   sleepAt=0; sleepCap=false; sleepChip();
   if(dillo)toast((cap?"Il capitolo è finito":"Timer")+": lettura in pausa. Buonanotte!");
 }
@@ -1795,7 +2137,9 @@ function timerScaduto(dalNativo){
   if(!sleepAt||Date.now()<sleepAt-(dalNativo?2000:0))return false;
   /* nell'APK a fermare la voce è il servizio: gli si lascia il tempo di finire la frase e di dirlo */
   if(CAP&&!dalNativo&&playing&&Date.now()<sleepAt+60000)return false;
-  if(!CAP&&playing&&(tPausa||speechSynthesis.speaking||speechSynthesis.pending||Date.now()-setIndex._lastT<3000)&&Date.now()<sleepAt+45000)return false;
+  /* Anche dopo 45 s una frase può avanzare: solo il sorvegliante di speak
+     distingue una voce lenta da una bloccata. La ferma timerFerma alla fine. */
+  if(!CAP&&playing&&(tPausa||speechSynthesis.speaking||speechSynthesis.pending||Date.now()-setIndex._lastT<3000))return false;
   const ferma=!CAP&&playing;
   timerFatto(ferma||dalNativo);
   if(ferma){setPlaying(false);stopSpeech();}
@@ -2089,30 +2433,38 @@ function segCorrente(){
    lettere dell'àncora; se non basta resta il segnalibro di prima, intero. */
 function scriviSegno(key,i,a){
   const kp="lettore:pos:"+key, ka="lettore:anc:"+key;
-  let pos=null,anc=null; try{pos=localStorage.getItem(kp);anc=localStorage.getItem(ka);}catch(e){}
-  const scrivi=x=>{localStorage.setItem(ka,JSON.stringify(x));localStorage.setItem(kp,String(i));};
+  /* Una copia vecchia può avere solo il numero. Anche allora un errore
+     sulla seconda scrittura deve rimettere a posto la coppia precedente. */
+  let pos,anc; try{pos=localStorage.getItem(kp);anc=localStorage.getItem(ka);}catch(e){return false;}
+  const scrivi=x=>{
+    if(x)localStorage.setItem(ka,JSON.stringify(x)); else localStorage.removeItem(ka);
+    localStorage.setItem(kp,String(i));
+  };
   try{scrivi(a);return true;}catch(e){}
   try{
     const l=recenti(); if(l.some(r=>r.cover))saveRecenti(l.map(r=>({...r,cover:null})));
     scrivi(a); return true;
   }catch(e){}
-  try{scrivi({...a,s:""});return true;}catch(e){}
+  try{scrivi(a&&{...a,s:""});return true;}catch(e){}
   try{ // niente da fare: si rimette tutto com'era
     if(anc!==null)localStorage.setItem(ka,anc); else localStorage.removeItem(ka);
     if(pos!==null)localStorage.setItem(kp,pos);
   }catch(e){}
   return false;
 }
-function salvaSegnalibro(){
+function salvaSegnalibro(mosso){
   const s=sents[idx];
-  scriviSegno(book.key,idx,{v:DIVISORE,i:idx,n:sents.length,p:s.p,o:s.o,s:frammento(book.pars,s.p,s.o),q:Date.now()});
+  /* Riaprire o reimpaginare non è avanzare: conserva la data del vero
+     spostamento, anche quando si traduce un vecchio numero di frase. */
+  const q=mosso?Date.now():leggiAncora(book.key)?.q;
+  return scriviSegno(book.key,idx,{v:DIVISORE,i:idx,n:sents.length,p:s.p,o:s.o,s:frammento(book.pars,s.p,s.o),q});
 }
 /* null se l'àncora manca o è superata: se il numero non è più il suo, nel
    frattempo ha letto una versione vecchia dell'app, che àncore non ne scrive */
 function leggiAncora(key){
   try{
     const a=JSON.parse(localStorage.getItem("lettore:anc:"+key)||"null"), pos=localStorage.getItem("lettore:pos:"+key);
-    return a&&pos!==null&&a.i===+pos?a:null;
+    return ancoraOk(a)&&pos!==null&&a.i===+pos?a:null;
   }catch(e){return null;}
 }
 function posNuda(key){try{return localStorage.getItem("lettore:pos:"+key);}catch(e){return null;}}
@@ -2197,20 +2549,24 @@ function daNativo(i,qui){ // qui = la nostra posizione: se cade nella stessa fra
    arrivato si salva sotto quel libro, così chi lo riapre qui riprende da lì.
    Restituisce true se il segnalibro è cambiato. */
 let altro=null; // {k, q}: frasi consegnate di quel libro, lette una volta sola
-async function segnaAltro(key,i){
-  if(!key||!(i>=0)||(book&&book.key===key)||!recenti().some(r=>r.key===key))return false;
+function divisioneAltra(key){
   if(!altro||altro.k!==key)altro={k:key,q:(async()=>{
     const prendi=k=>idbReq("readonly",st=>st.get(k)).catch(()=>null), c=consegnaDi(key);
     if(c&&c.k===key){const v=await prendi(CONSEGNA); return {v:c.v,...(stessaConsegna(v,c)&&v.testi?daTesti(v.testi):{seg:{n:c.n}})};}
     const b=await prendi(key);
     return b&&Array.isArray(b.pars)?{v:1,raw:b.pars,seg:tabellaV1(b.pars),stesse:true}:null;
   })()};
-  const q=await altro.q;
+  return altro.q;
+}
+async function segnaAltro(key,i){
+  if(!key||!(i>=0)||(book&&book.key===key)||!recenti().some(r=>r.key===key))return false;
+  const prima=passi.get(key), q=await divisioneAltra(key);
+  if(prima!==passi.get(key))return false; // durante la lettura da IndexedDB è arrivato un salto
   if(!q||i>=q.seg.n||(book&&book.key===key))return false;
   const a=leggiAncora(key), n=q.seg.n;
   if(a&&(q.raw?trova(a,q.raw,q.seg,q.stesse&&a.p>=0):a.n===n?a.i:-1)===i)return false; // è già lì, e il nostro è più preciso
   const p=q.raw?q.seg.p[i]:-1, o=q.raw?q.seg.o[i]:0;
-  return scriviSegno(key,i,{v:q.v,i,n,p:q.stesse?p:-1,o,s:q.raw?frammento(q.raw,p,o):""});
+  return scriviSegno(key,i,{v:q.v,i,n,q:Date.now(),p:q.stesse?p:-1,o,s:q.raw?frammento(q.raw,p,o):""});
 }
 
 /* ============================== extraction ============================== */
@@ -2935,7 +3291,8 @@ async function extractDocx(arrayBuffer){
      riconoscono dal corpo del carattere (w:sz) o dagli stili "Titolo", come
      nei PDF — molti libri Word non usano gli stili ma solo caratteri più
      grandi. Se di titoli così non ce ne sono, il documento è "piatto" e
-     decide rilevaTitolo come prima; mammoth resta il ripiego totale. */
+     decide rilevaTitolo come prima. */
+  let doc;
   try{
     const z=await unzipTutto(arrayBuffer);
     const xml=async p=>leggiXml(decodificaXml(await zipFile(z,p)));
@@ -2944,7 +3301,7 @@ async function extractDocx(arrayBuffer){
       const r=perNome(await xml("_rels/.rels"),"Relationship").find(x=>/\/officeDocument$/.test(x.getAttribute("Type")||""));
       if(r)dove=(r.getAttribute("Target")||"").replace(/^\//,"");
     }
-    const doc=await xml(dove);
+    doc=await xml(dove);
     if(!doc)throw new Error("XML non valido");
     const val=(el,n)=>{
       const v=el.getAttribute("w:"+(n||"val"));
@@ -2971,7 +3328,7 @@ async function extractDocx(arrayBuffer){
           nasc:van?acceso(van):undefined});
         if(val(s,"type")==="paragraph"&&/^(1|true|on)$/.test(val(s,"default")||""))predefinito=id;
       }
-    }catch(e){}
+    }catch(e){if(e.name==="LimiteZip")throw e;}
     const catena=id=>{const c=[];while(id&&stili.has(id)&&c.length<20){const s=stili.get(id);c.push({id,...s});id=s.base;}
       return c.length||!id?c:[{id,nome:""}];};
     const eredita=(c,k)=>{for(const s of c)if(s[k]!==undefined&&s[k]!=="")return s[k];return undefined;};
@@ -3120,8 +3477,11 @@ async function extractDocx(arrayBuffer){
     });
     return {pars,numPages:null};
   }catch(e){
-    const res=await mammoth.extractRawText({arrayBuffer});
-    const pars=res.value.split(/\n+/).map(pulisciTesto).filter(Boolean).map(text=>({text,page:null}));
+    /* Anche il ripiego deve restare entro i limiti: recupera il testo
+       dall'XML già letto, senza riaprire lo ZIP con un altro decompressore. */
+    if(!doc||e.name==="LimiteZip")throw e;
+    const pars=perNome(doc,"p").map(p=>pulisciTesto(perNome(p,"t").map(t=>t.textContent).join("")))
+      .filter(Boolean).map(text=>({text,page:null}));
     return {pars,numPages:null};
   }
 }
@@ -3250,7 +3610,7 @@ async function unzipTutto(buf){
     voci.set(nome,{metodo,cSize,lho:lho+salto,cifrato:!!(bandiere&1)});
     off+=46+nomeLen+extraLen+commLen;
   }
-  return {u8,dv,voci};
+  return {u8,dv,voci,espansi:0};
 }
 /* I nomi scritti nel libro e quelli nell'archivio spesso differiscono per
    maiuscole, %20, accenti scomposti o codifica dello ZIP: prima il nome esatto,
@@ -3274,6 +3634,9 @@ function voceZip(z,nome){
   const c=chiaveZip(nome);
   return z.simili.get(c)||z.ossa.get(ossa(c))||null;
 }
+/* Anche la dimensione dichiarata può essere falsa. Si contano i byte
+   davvero prodotti, comprese le voci senza compressione e le riletture. */
+const ZIP_VOCE=32*1024*1024, ZIP_TOTALE=128*1024*1024;
 async function zipFile(z,nome){
   const v=voceZip(z,nome);
   if(!v)throw new Error("nell'archivio manca "+nome);
@@ -3281,10 +3644,32 @@ async function zipFile(z,nome){
   const nomeLen=z.dv.getUint16(v.lho+26,true), extraLen=z.dv.getUint16(v.lho+28,true);
   const da=v.lho+30+nomeLen+extraLen;
   const dati=z.u8.subarray(da,da+v.cSize);
-  if(v.metodo===0)return dati;
+  let letti=0;
+  function conta(b){
+    letti+=b.byteLength; z.espansi+=b.byteLength;
+    if(letti>ZIP_VOCE||z.espansi>ZIP_TOTALE)
+      throw erroreZip("LimiteZip","Questo libro è troppo grande una volta decompresso. Prova a dividerlo in più file.");
+  }
+  if(v.metodo===0){conta(dati);return dati;}
   if(v.metodo===8){
-    const r=new Response(new Blob([dati]).stream().pipeThrough(new DecompressionStream("deflate-raw")));
-    return new Uint8Array(await r.arrayBuffer());
+    /* Piccoli blocchi anche in ingresso: un solo blocco molto compresso
+       può produrre molti MB prima di restituire il controllo al lettore. */
+    let pos=0;
+    const flusso=new ReadableStream({pull(c){
+      if(pos>=dati.length){c.close();return;}
+      c.enqueue(dati.subarray(pos,pos+8192)); pos+=8192;
+    }});
+    const r=flusso.pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+    const parti=[];
+    try{
+      for(;;){
+        const {done,value}=await r.read(); if(done)break;
+        conta(value); parti.push(value);
+      }
+    }catch(e){r.cancel().catch(()=>{});throw e;}
+    const b=new Uint8Array(letti); let a=0;
+    for(const p of parti){b.set(p,a);a+=p.length;}
+    return b;
   }
   throw new Error("compressione ZIP non gestita ("+v.metodo+")");
 }
@@ -3619,7 +4004,7 @@ async function extractEpub(buf,onProg){
   try{
     const rf=perNome(leggiXml(await testo("META-INF/container.xml")),"rootfile")[0];
     if(rf)opfPath=rf.getAttribute("full-path");
-  }catch(e){if(e.name==="PasswordException")throw e;}
+  }catch(e){if(e.name==="PasswordException"||e.name==="LimiteZip")throw e;}
   if(!opfPath||!voceZip(z,opfPath)){
     opfPath=[...z.voci.keys()].filter(k=>/\.opf$/i.test(k)&&!/^__MACOSX\//.test(k)).sort((a,b)=>a.length-b.length)[0];
     if(!opfPath)throw new Error("EPUB senza indice (container.xml)");
@@ -3666,7 +4051,7 @@ async function extractEpub(buf,onProg){
       const n=navs.find(x=>/\btoc\b/.test(x.getAttribute("epub:type")||x.getAttribute("role")||""))||navs[0];
       for(const a of perNome(n,"a"))if(a.getAttribute("href"))vocePer(dirDi(navPath),a.getAttribute("href"),a.textContent);
     }
-  }catch(e){}
+  }catch(e){if(e.name==="LimiteZip")throw e;}
   try{
     if(!toc.size&&ncxPath){
       for(const np of perNome(leggiXml(await testo(ncxPath)),"navPoint")){
@@ -3674,13 +4059,13 @@ async function extractEpub(buf,onProg){
         if(lab&&src)vocePer(dirDi(ncxPath),src.getAttribute("src"),lab.textContent);
       }
     }
-  }catch(e){}
+  }catch(e){if(e.name==="LimiteZip")throw e;}
   /* file cifrati (DRM): a decifrarli non si prova, e non devono uscire come testo a caso */
   const cifrati=new Set();
   if(z.voci.has("META-INF/encryption.xml"))try{
     for(const c of perNome(leggiXml(await testo("META-INF/encryption.xml")),"CipherReference"))
       cifrati.add(chiaveZip(risolvi("",c.getAttribute("URI"))));
-  }catch(e){}
+  }catch(e){if(e.name==="LimiteZip")throw e;}
   /* il titolo dell'indice del libro applicato alla riga p; la successiva serve
      a non ripetere il nome quando è già scritto sotto l'etichetta */
   const applica=(p,dopo,tit,inietta)=>{
@@ -3706,7 +4091,7 @@ async function extractEpub(buf,onProg){
     if(cifrati.has(chiave))continue;
     let corpo;
     try{const doc=leggiPagina(await testo(percorso));corpo=perNome(doc,"body")[0]||doc.documentElement;}
-    catch(e){if(e.name==="PasswordException")throw e;continue;}
+    catch(e){if(e.name==="PasswordException"||e.name==="LimiteZip")throw e;continue;}
     if(!corpo)continue;
     const voci=toc.get(chiave)||[], ancore=new Map();
     for(const v of voci)if(v.fr)ancore.set(v.fr,(ancore.get(v.fr)||[]).concat(v.tit));
@@ -3747,7 +4132,7 @@ async function extractEpub(buf,onProg){
           try{
             const mime=mimeImmagine(pImg);
             if(mime)tav=await rasterTavola(await blobADataUrl(new Blob([await zipFile(z,pImg)],{type:mime})));
-          }catch(e){}
+          }catch(e){if(e.name==="LimiteZip")throw e;}
           tavole.set(pImg,tav);
         }
         if(tav){pronti.push({img:tav.url,w:tav.w,h:tav.h,page:null});nTavole++;}
@@ -3787,7 +4172,7 @@ async function extractEpub(buf,onProg){
     try{
       const grezza=await blobADataUrl(new Blob([await zipFile(z,coverPath)],{type:mimeImmagine(coverPath)||"image/jpeg"}));
       cover=await rasterizza(grezza,COP_W,COP_H,"image/jpeg",.85);
-    }catch(e){}
+    }catch(e){if(e.name==="LimiteZip")throw e;}
   }
   /* niente testo + META-INF/encryption.xml = libro col lucchetto (DRM): dirlo
      chiaro invece del fuorviante "serve un OCR". (encryption.xml da solo non
@@ -4041,8 +4426,9 @@ function saveRecenti(l){
   const m=l.map(r=>(posto-=(r.cover||"").length)>=0?r:{...r,cover:null});
   try{localStorage.setItem("lettore:recenti",JSON.stringify(m));}
   catch(e){ // quota piena: meglio l'indice senza miniature che niente indice
-    try{localStorage.setItem("lettore:recenti",JSON.stringify(l.map(r=>({...r,cover:null}))));}catch(e2){}
+    try{localStorage.setItem("lettore:recenti",JSON.stringify(l.map(r=>({...r,cover:null}))));}catch(e2){return false;}
   }
+  return true;
 }
 /* porta (o aggiorna) il libro in cima all'elenco dei recenti; se non c'è più posto
    esce il più vecchio, ma lo si DICE e il suo segnalibro resta (la chiave è nome +
@@ -4492,7 +4878,9 @@ function renderBook(){
   reader.innerHTML=html.join("");
   spans=Array.from(reader.querySelectorAll("span.s"));
   setIndex._letto=0; setIndex._last=-1; setIndex._lastT=0; karaoke.i=-1; karaoke.voce=null;
-  firma=0; for(const s of sents)firma=(firma*31+s.t.length*7+s.t.charCodeAt(0)+s.o)|0;
+  /* Anche due manoscritti con le stesse iniziali e lunghezze possono avere
+     testi diversi: il ponte deve riconoscere la divisione effettiva. */
+  firma=0; for(const s of sents)firma=improntaTesto(firma^s.o,s.t);
   bookTitle.textContent=book.name; bookTitle.classList.toggle("lungo",book.name.length>48);
   etaResto=new Array(sents.length+1); etaResto[sents.length]=0;
   for(let i=sents.length-1;i>=0;i--)etaResto[i]=etaResto[i+1]+sents[i].t.length;
@@ -4565,8 +4953,10 @@ async function openBook(b,{announce,daNativo:dalServizio,daFile,nativa=-1}={anno
   }
   let saved=ritrova(book.key,vecchi);
   preparaPonte(cons,testi,vecchi,nativa>=0);
+  const prima=saved;
   if(nativa>=0){const q=daNativo(nativa,saved); if(q>=0)saved=q;}
-  setIndex(Math.min(saved,sents.length-1),{scroll:true,daNativo:!!dalServizio});
+  finito=!CAP&&leggiJson("lettore:finito:"+book.key)?book.key:"";
+  setIndex(Math.min(saved,sents.length-1),{scroll:true,daNativo:!!dalServizio,apertura:true,mosso:prima!==saved});
   if(announce&&saved>0)toast("Riprendo da dove eri rimasto"+(sents[idx].page?" — pagina "+sents[idx].page:"")+".");
   touchRecenti(book,sents.length);
   /* copertina mancante, oppure disegnata quando il nome era ancora "sporco"
@@ -4617,12 +5007,16 @@ function chiediPassword(nome,sbagliata){
 }
 let apertura=0; // l'ultima apertura chiesta vince: le precedenti ancora in corso si scartano
 async function handleFile(file){
+  const mia=++apertura;
+  if($("pw")._chiuso)$("pw")._chiuso();
+  if($("rip")._chiuso)$("rip")._chiuso();
+  if(busy.style.display==="block")showState(book?"reader":"landing");
   const ext=(file.name.split(".").pop()||"").toLowerCase();
   if(ext==="doc"){
     toast("Il vecchio formato .doc non è supportato: salvalo come .docx o PDF e riprova.",5500);
     return;
   }
-  if(ext==="json"){await ripristinaCopia(file);return;}
+  if(ext==="json"){await ripristinaCopia(file,mia);return;}
   /* i formati che non sappiamo aprire si dicono SUBITO, senza fermare la lettura in corso */
   if(ext==="mobi"||ext==="azw"||ext==="azw3"){
     toast("I formati Kindle (MOBI/AZW) sono chiusi: convertili in EPUB con Calibre (gratuito) e riprova.",7000);
@@ -4634,8 +5028,6 @@ async function handleFile(file){
     toast("Formato non riconosciuto: apri un PDF, un EPUB, un DOCX, un FB2 o un TXT.",5000);
     return;
   }
-  const mia=++apertura;
-  if($("pw")._chiuso)$("pw")._chiuso(); // si stava chiedendo la password di un altro file
   stopSpeech(); setPlaying(false);
   showState("busy"); busyMsg.textContent="Sto aprendo «"+pulisciNome(file.name.replace(/\.[^.]+$/,""))+"»…";
   try{
@@ -4652,7 +5044,7 @@ async function handleFile(file){
     }else if(ext==="txt"||file.type==="text/plain"){
       ex=extractTxt(await leggiTxt(file));
     }else if(ext==="epub"||file.type==="application/epub+zip"){
-      ex=await extractEpub(await file.arrayBuffer(),(c,n)=>{busyMsg.textContent="Sto leggendo i capitoli… "+c+" di "+n;});
+      ex=await extractEpub(await file.arrayBuffer(),(c,n)=>{if(mia===apertura)busyMsg.textContent="Sto leggendo i capitoli… "+c+" di "+n;});
     }else if(ext==="fb2"){
       ex=extractFb2(decodificaXml(await file.arrayBuffer()));
     }else if(ext==="zip"&&/\.fb2\.zip$/i.test(file.name)){
@@ -4670,7 +5062,7 @@ async function handleFile(file){
     if(!cover){cover=await copertinaGenerata(nome,key);coverGen=true;}
     const b={key,name:nome,pars:ex.pars,numPages:ex.numPages,cover,coverGen};
     if(mia!==apertura)return;
-    if(await openBook(b,{announce:true,daFile:true})&&!(await cacheBook(b))){
+    if(await openBook(b,{announce:true,daFile:true})&&!(await cacheBook(b))&&mia===apertura){
       toast("Il libro è aperto, ma la memoria del telefono non basta per conservarlo: la prossima volta riaprilo dal file.",6500);
     }
   }catch(err){
@@ -4685,6 +5077,7 @@ async function handleFile(file){
     toast(err&&err.name==="PasswordException"?"Non riesco ad aprire questo file: è protetto da password."
       :err&&err.name==="DRM"?"Questo EPUB è protetto da DRM (libro acquistato in un negozio): non si può leggere fuori dall'app del negozio."
       :err&&err.name==="ZIP64"?"Non riesco ad aprire questo file: è un archivio ZIP64, un formato per file enormi. Riesportalo (per esempio con Calibre) e riprova."
+      :err&&err.name==="LimiteZip"?err.message
       :"Non riesco ad aprire questo file. Riprova o prova con un altro formato.",6500);
   }
 }
@@ -4692,7 +5085,13 @@ async function handleFile(file){
 /* ============================== position ============================== */
 function setIndex(i,opts){
   i=Math.max(0,Math.min(i,sents.length-1));
-  if(i<sents.length-1)finito=""; // si è tornati indietro: il libro non è più «finito»
+  const mosso=opts?.apertura?opts.mosso:i!==idx;
+  if(i<sents.length-1&&finito===book.key)scordaFine();
+  /* Un salto esplicito, anche al punto di partenza, annulla la ripresa
+     morbida. Riaprire la pagina o tornare dalla libreria la conserva. */
+  if(!CAP&&!playing&&(mosso||opts?.scroll)&&!opts?.apertura&&!opts?.instant&&leggiJson("lettore:fermo")?.k===book.key){
+    try{localStorage.removeItem("lettore:fermo");}catch(e){}
+  }
   if(salto)scordaSalto(i);
   if(karaoke.i>=0&&karaoke.i!==i)ripristinaParola();
   if(spans[idx])spans[idx].classList.remove("cur");
@@ -4726,7 +5125,7 @@ function setIndex(i,opts){
   }
   setIndex._last=i; setIndex._lastT=ora;
   etaAggiorna();
-  salvaSegnalibro();
+  salvaSegnalibro(mosso&&!opts?.ripristino);
   /* da fermo, comunica al motore nativo lo spostamento manuale del segnalibro
      (mentre legge ci pensa speak→salta). Va mandato SEMPRE, anche a servizio
      spento: il nativo è l'autorità sul segnalibro e alla riapertura vince lui.
@@ -4734,7 +5133,7 @@ function setIndex(i,opts){
      Le posizioni che arrivano DAL nativo non gli vengono rimandate indietro
      (l'eco faceva ricominciare la frase in corso). */
   if(CAP&&!playing&&!(opts&&opts.daNativo)&&book){
-    try{CAP.LetturaService.salta({a:aNativo(idx),leggi:false,chiave:book.key}).catch(()=>{});}catch(e){}
+    try{CAP.LetturaService.salta({a:aNativo(idx),leggi:false,chiave:book.key,passo:prossimoPasso(book.key)}).catch(()=>{});}catch(e){}
   }
 }
 
@@ -4873,33 +5272,39 @@ function pageSub(){
    milione di caratteri, quindi se ha già in mano proprio questo testo (stessa
    versione) gli si dice solo da dove ripartire. */
 const TESTO_VOCE=1; // da aumentare quando cambia il modo in cui il testo si scioglie per la voce
-function versioneVoce(){
-  let h=firma;
-  const s=JSON.stringify([DIVISORE,TESTO_VOCE,pausa,sents.length,pron.map(r=>[r.da,r.a])]);
-  for(let k=0;k<s.length;k++)h=(h*31+s.charCodeAt(k))|0;
-  return String(h);
+function improntaTesto(h,t){
+  const moltiplica=Math.imul;
+  h=moltiplica(h^t.length,16777619);
+  for(let i=0;i<t.length;i++)h=moltiplica(h^t.charCodeAt(i),16777619);
+  return h;
+}
+function datiVoce(){
+  return {frasi:sents.map(s=>testoDaLeggere(s.t)||s.t),
+    pause:sents.map((s,i)=>pausaIntera(s.t,s,sents[i+1])),
+    capitoli:capitoli.map(c=>({i:c.i,t:c.t,p:c.page||0})),capoversi:iniziCapoversi()};
+}
+/* Impronta di ciò che riceve play, incluse le pause e i confini usati da
+   Auto e dalla ripresa morbida. Niente copia JSON di tutto il romanzo. */
+function versioneVoce(d=datiVoce()){
+  let h=improntaTesto(firma,JSON.stringify([DIVISORE,TESTO_VOCE,pausa,pron.map(r=>[r.da,r.a])]));
+  for(let i=0;i<d.frasi.length;i++)h=Math.imul(improntaTesto(h,d.frasi[i])^d.pause[i],16777619);
+  return h+"."+improntaTesto(h,JSON.stringify([d.capitoli,d.capoversi]));
 }
 let consegnata=""; // chiave e versione dell'ultimo libro consegnato in questa sessione
 function consegnaLibro(suo){
   const dolce=avviaDolce; avviaDolce=false;
-  const L=CAP.LetturaService, da=idx, versione=versioneVoce(), mio=consegnaLibro._n=(consegnaLibro._n||0)+1;
+  const L=CAP.LetturaService, da=idx, dati=datiVoce(), versione=versioneVoce(dati), mio=consegnaLibro._n=(consegnaLibro._n||0)+1;
   const sigla=(book?book.key:"")+"\u0001"+versione;
   const manda=()=>{
     consegnata=sigla;
     L.play({
-      frasi:sents.map(s=>testoDaLeggere(s.t)||s.t),
-      pagine:sents.map(s=>s.page||0),
-      /* a 1×: le accorcia il servizio con la velocità, così vale anche quella
-         cambiata da fermo e ripresa dalla notifica o in auto */
-      pause:sents.map((s,j)=>pausaIntera(s.t,s,sents[j+1])),
+      ...dati, pagine:sents.map(s=>s.page||0),
       da, rate:rate,
       titolo:book?book.name:"Lettore",
       numPages:book&&book.numPages?book.numPages:0,
-      chiave:book?book.key:"", versione,
-      /* l'indice del libro finisce nel catalogo di Android Auto */
-      capitoli:capitoli.map(c=>({i:c.i,t:c.t,p:c.page||0})),
+      chiave:book?book.key:"", versione, passo:prossimoPasso(book?book.key:""),
       /* dolce = ▶ dell'utente: dopo una pausa lunga riparte una frase prima, mai oltre l'inizio del capoverso */
-      dolce, capoversi:iniziCapoversi(),
+      dolce,
       /* la copertina diventa l'album art su Auto, orologio e notifica */
       copertina:(book&&book.cover&&book.cover.startsWith("data:image"))?book.cover:""
     }).catch(()=>{});
@@ -4908,7 +5313,7 @@ function consegnaLibro(suo){
   if(!book||suo!==book.key||consegnata!==sigla||ponteVero()||typeof L.riprendi!=="function"){manda();return;}
   /* nel frattempo può essere arrivato ⏸ o un altro ▶: quella risposta non vale più */
   const vale=()=>mio===consegnaLibro._n&&playing&&book&&sigla.startsWith(book.key+"\u0001");
-  L.riprendi({chiave:book.key,versione,a:da,rate:rate,dolce})
+  L.riprendi({chiave:book.key,versione,a:da,rate,dolce,passo:prossimoPasso(book.key)})
     .then(r=>{if(vale()&&!(r&&r.serve===false))manda();},()=>{if(vale())manda();});
 }
 /* ▶ da fermo, dalla frase i. Nell'APK basta la consegna: un salto subito dopo
@@ -4932,9 +5337,9 @@ function setPlaying(on){
         const suo=chiaveServizio; // il libro che ha in mano adesso
         chiaveServizio=book?book.key:"";
         consegnaLibro(suo);
-        /* se il timer 🌙 era già impostato, ricordalo al servizio appena (ri)nato */
-        if(sleepAt>Date.now())CAP.LetturaService.timer({minuti:(sleepAt-Date.now())/60000}).catch(()=>{});
-        else if(sleepCap)CAP.LetturaService.timer({minuti:0,fineCapitolo:true}).catch(()=>{});
+        /* Solo sui vecchi APK: riarmare coi minuti residui perderebbe la durata originale. */
+        if(!timerNativo&&sleepAt>Date.now())CAP.LetturaService.timer({minuti:(sleepAt-Date.now())/60000}).catch(()=>{});
+        else if(!timerNativo&&sleepCap)CAP.LetturaService.timer({minuti:0,fineCapitolo:true}).catch(()=>{});
       }else{
         /* SEMPRE: il servizio può star leggendo anche senza un play partito da
            qui (avviato da Android Auto, o Activity ricreata). A servizio spento
@@ -5597,7 +6002,7 @@ function speak(i,daVoce){
     /* o una divisione in frasi vecchia dello stesso libro: anche qui si riconsegna */
     if(ponteVero()||(chiaveServizio!==null&&chiaveServizio!==book.key))setPlaying(true);
     else try{
-      CAP.LetturaService.salta({a:i,rate:rate,leggi:true,chiave:book.key})
+      CAP.LetturaService.salta({a:i,rate:rate,leggi:true,chiave:book.key,passo:prossimoPasso(book.key)})
         .then(r=>{if(r&&r.ok===false&&my===seq&&playing)setPlaying(true);}) // non ha (più) questo libro: glielo si consegna
         .catch(()=>{});
     }catch(e){}
@@ -5673,7 +6078,7 @@ document.addEventListener("visibilitychange",()=>{
       try{CAP.LetturaService.getPos().then(p=>{
         /* risposta arrivata DOPO un tocco dell'utente: è già vecchia, non
            sovrascrivere l'icona appena impostata (il nativo confermerà da sé) */
-        if(Date.now()-(setPlaying._quando||0)<2500)return;
+        if(superato(p)||(!Number.isInteger(p?.passo)&&Date.now()-(setPlaying._quando||0)<2500))return;
         const i=p&&p.chiave===book.key&&typeof p.i==="number"?daNativo(p.i,idx):-1;
         if(p&&typeof p.chiave==="string"){
           chiaveServizio=p.chiave;
@@ -5686,7 +6091,7 @@ document.addEventListener("visibilitychange",()=>{
           playing=!!p.playing; updatePlayBtn(); // prima lo stato: setIndex decide da qui
           setIndex(i,{scroll:true,daNativo:true});
         }
-        if(p&&typeof p.timer==="number"){sleepAt=p.timer>0?Date.now()+p.timer*1000:0;if(typeof p.timerCapitolo==="boolean")sleepCap=p.timerCapitolo;sleepChip();}
+        timerDaServizio(p);
       }).catch(()=>{});}catch(e){}
     }
     return;
@@ -5730,10 +6135,21 @@ window.addEventListener("pagehide",()=>{if(playing)segnaFermo();});
 
 /* a libro finito ▶ ricomincia da capo invece di ridire l'ultima frase */
 let finito=""; // chiave del libro arrivato in fondo
-function fineLibro(){finito=book?book.key:""; if(sleepCap){sleepCap=false;sleepChip();} toast("Fine del libro. Bella lettura!");}
+/* La pausa lunga sopravvive al ricaricamento: anche la fine va ricordata
+   per libro, altrimenti ▶ ripeterebbe il penultimo periodo. */
+function scordaFine(){
+  if(!CAP&&finito)try{localStorage.removeItem("lettore:finito:"+finito);}catch(e){}
+  finito="";
+}
+function fineLibro(){
+  finito=book?book.key:"";
+  if(!CAP&&finito)try{localStorage.setItem("lettore:finito:"+finito,"1");}catch(e){}
+  if(sleepCap){sleepCap=false;sleepChip();}
+  toast("Fine del libro. Bella lettura!");
+}
 function daCapoOQui(){
   const capo=finito&&finito===book.key&&idx>=sents.length-1;
-  finito=""; avviaDolce=!capo;
+  scordaFine(); avviaDolce=!capo;
   avvia(capo?0:ripresaMorbida(idx));
   avviaDolce=false;
   timerRiproponi();
@@ -5834,6 +6250,11 @@ opzEl.addEventListener("click",e=>{if(e.target===opzEl)opzChiudi();});
 
 /* ---- foglio "Voce e velocità" ---- */
 const ascEl=$("asc");
+ascEl._chiuso=()=>{
+  vlDisarma();
+  const d=apriFoglio._da?.asc; // «Scegli la voce» in home sparisce una volta scelta
+  if(d&&!d.getClientRects().length)apriFoglio._da.asc=vnRifugio();
+};
 function ascChiudi(){chiudiFoglio(ascEl);}
 function apriVoce(da){rateEtichetta();apriFoglio(ascEl,da);vnAggiorna();}
 $("ascBtn").addEventListener("click",e=>apriVoce(e.currentTarget));
@@ -5924,8 +6345,12 @@ function capVai(verso){
   if(!book||!capitoli.length)return;
   let k=-1; while(k+1<capitoli.length&&capitoli[k+1].i<=idx)k++;
   const inizio=k<0?0:capitoli[k].i;
-  if(verso>0&&k===capitoli.length-1){toast("È l'ultimo capitolo.");return;}
-  if(verso<0&&idx===0){toast("Sei già all'inizio del libro.");return;}
+  /* Un tocco in più al limite non deve togliere l'Annulla del salto appena fatto. */
+  if(verso>0?k===capitoli.length-1:idx===0){
+    if(!toastEl.classList.contains("show")||toastEl.querySelector(".tAz")?.textContent!=="Annulla")
+      toast(verso>0?"È l'ultimo capitolo.":"Sei già all'inizio del libro.");
+    return;
+  }
   const t=verso>0?capitoli[k+1].i:idx-inizio>=3||k<0?inizio:k>0?capitoli[k-1].i:0;
   const u=capVai._u, da=u&&u.k===book.key&&Date.now()-u.q<6000&&Math.abs(idx-u.t)<=2?u.da:idx;
   capVai._u={k:book.key,da,t,q:Date.now()};
@@ -6081,7 +6506,7 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(!foglioAperto())
    lettura (capoverso, carattere e prime lettere): ritrova la frase anche se la divisione
    cambia o se il file viene riletto meglio. q = quando è stato messo, e fa da nome. */
 function segniDi(key){
-  try{const l=JSON.parse(localStorage.getItem("lettore:segni:"+key)||"[]"); return Array.isArray(l)?l.filter(s=>s&&s.a&&s.q):[];}catch(e){return [];}
+  try{const l=JSON.parse(localStorage.getItem("lettore:segni:"+key)||"[]"); return Array.isArray(l)?l.filter(s=>s&&ancoraOk(s.a)&&s.q):[];}catch(e){return [];}
 }
 function salvaSegni(key,l){
   try{
@@ -6231,7 +6656,7 @@ function chiaviDi(pre){const v=[]; try{for(let k=0;k<localStorage.length;k++){co
 const leggiJson=k=>{try{return JSON.parse(localStorage.getItem(k)||"null");}catch(e){return null;}};
 async function creaCopia(){
   const posizioni={}, segni={};
-  chiaviDi("lettore:pos:").forEach(k=>{posizioni[k]={pos:+posNuda(k)||0,anc:leggiJson("lettore:anc:"+k)};});
+  chiaviDi("lettore:pos:").forEach(k=>{posizioni[k]={pos:+posNuda(k)||0,anc:leggiAncora(k)};});
   chiaviDi("lettore:segni:").forEach(k=>{const l=segniDi(k); if(l.length)segni[k]=l;});
   let st=null;
   if(CAP){try{const s=await CAP.LetturaService.stats(); st={totale:s.totale||0,oggi:s.oggi||0,libri:s.libri||0,giorno:chiaveGiorno()};}catch(e){}}
@@ -6259,80 +6684,169 @@ async function salvaCopia(){
   toast(CAP?"Copia salvata. Per cambiare telefono, tienila su Drive o mandatela per posta.":"Copia scaricata: «"+nome+"».",6000);
 }
 const testoOk=(s,n)=>typeof s==="string"&&s.length>0&&s.length<=n;
-const ancoraOk=a=>!!a&&["v","i","n","p","o"].every(k=>Number.isFinite(a[k]))&&(a.s===undefined||typeof a.s==="string")&&a.i>=0&&a.n>0;
+const oggetto=x=>!!x&&typeof x==="object"&&!Array.isArray(x);
+const intero=(x,max=1e9)=>Number.isInteger(x)&&x>=0&&x<=max;
+const dataOk=x=>intero(x,8640000000000000);
+const stringaOk=(x,n)=>typeof x==="string"&&x.length<=n;
+const giornoOk=x=>typeof x==="string"&&/^\d{4}-\d\d-\d\d$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
+/* I valori finiscono direttamente negli indici e nei cicli di frammento.
+   -1 è il solo capoverso ignoto, scritto da segnaAltro per il servizio. */
+function ancoraOk(a){
+  return oggetto(a)&&intero(a.v,DIVISORE)&&a.v>0&&intero(a.n)&&intero(a.i)&&a.i<a.n
+    &&(a.p===-1||intero(a.p))&&intero(a.o)&&(a.s===undefined||stringaOk(a.s,60))
+    &&(a.q===undefined||dataOk(a.q))&&Object.keys(a).every(k=>["v","i","n","p","o","s","q"].includes(k));
+}
+/* Si verifica l'intera copia v1 prima di cambiare persino una preferenza.
+   Niente conversioni implicite di oggetti ricevuti per posta in numeri. */
+function copiaValida(c){
+  if(!oggetto(c)||c.tipo!==COPIA_TIPO||c.v!==1||!testoOk(c.quando,40)
+    ||!giornoOk(c.quando.slice(0,10))||!Number.isFinite(Date.parse(c.quando)))return false;
+  const {impostazioni:s,libri:l,posizioni:p,segni:g,statistiche:st}=c;
+  const opz=(o,k,prova)=>o[k]===undefined||prova(o[k]), tra=(x,a,b)=>Number.isFinite(x)&&x>=a&&x<=b;
+  /* Anche un JSON di pochi KB può avere migliaia di voci. I segnalibri
+     dei libri tolti dallo scaffale possono superare i 200 libri recenti. */
+  if(!Array.isArray(l)||l.length>200||!oggetto(p)||!oggetto(g)||Object.keys(p).length>10000||Object.keys(g).length>10000)return false;
+  if(!oggetto(s)||!opz(s,"rate",x=>tra(x,.5,3))||!opz(s,"pause",x=>tra(x,.3,3))
+    ||!opz(s,"fs",x=>tra(x,.8,1.6))||!opz(s,"lh",x=>tra(x,1.3,2.4))
+    ||!opz(s,"cps1",x=>Number.isFinite(x)&&x>4&&x<40)||!opz(s,"mini",x=>typeof x==="boolean")
+    ||!opz(s,"tema",x=>["","light","dark","sepia","black"].includes(x))
+    ||!opz(s,"voiceName",x=>x===null||stringaOk(x,200))||!opz(s,"voceUri",x=>x===null||stringaOk(x,300))
+    ||!opz(s,"pron",v=>Array.isArray(v)&&v.length<=100&&v.every(r=>oggetto(r)&&testoOk(r.da,200)&&stringaOk(r.a,400))))return false;
+  if(!l.every(r=>oggetto(r)&&testoOk(r.key,600)&&testoOk(r.name,400)&&opz(r,"quando",dataOk)
+    &&opz(r,"frasi",intero)&&opz(r,"numPages",intero)))return false;
+  for(const [k,x] of Object.entries(p)){
+    if(!testoOk(k,600)||!oggetto(x)||!intero(x.pos)||(x.anc!==null&&(!ancoraOk(x.anc)||x.anc.i!==x.pos)))return false;
+  }
+  let quanti=0;
+  for(const [k,v] of Object.entries(g)){
+    if(!testoOk(k,600)||!Array.isArray(v)||v.length>300||(quanti+=v.length)>60000)return false;
+    if(!v.every(x=>oggetto(x)&&dataOk(x.q)&&x.q>0&&ancoraOk(x.a)&&x.a.p>=0
+      &&opz(x,"nota",t=>stringaOk(t,400))&&opz(x,"t",t=>stringaOk(t,120))&&opz(x,"c",t=>stringaOk(t,120))))return false;
+  }
+  return st===null||(oggetto(st)&&tra(st.totale,0,1e9)&&tra(st.oggi,0,1e9)&&intero(st.libri)
+    &&(st.giorno===""||giornoOk(st.giorno)));
+}
 /* unisce una copia (oggetto già letto) a quello che c'è; restituisce quanto ha aggiunto */
-function unisciCopia(c){
-  const fatto={libri:0,segni:0,pron:0,pos:0}, qui=[], ogg=x=>x&&typeof x==="object"&&!Array.isArray(x)?x:{}, lista=x=>Array.isArray(x)?x:[];
+async function unisciCopia(c){
+  if(!copiaValida(c))return null;
+  const fatto={libri:0,segni:0,pron:0,pos:0,parziale:false}, qui=new Set();
+  /* Prima della fusione chiedi anche del libro in pausa su Auto. Può
+     essere diverso da quello in pagina e contare le frasi a modo suo. */
+  let servizio=null, divisione=null;
+  if(CAP)try{
+    const p=await Promise.race([CAP.LetturaService.getPos(),new Promise(r=>setTimeout(()=>r(null),3000))]);
+    if(p&&!superato(p)&&p.chiave){
+      servizio=p;
+      if(!p.playing&&book?.key!==p.chiave&&Object.prototype.hasOwnProperty.call(c.posizioni,p.chiave))
+        divisione=await divisioneAltra(p.chiave);
+    }
+  }catch(e){}
   /* pronunce e impostazioni */
-  const s=ogg(c.impostazioni);
-  lista(s.pron).forEach(r=>{
-    if(!r||!testoOk(r.da,200)||typeof r.a!=="string"||r.a.length>400||pron.length>=100||pron.some(x=>x.da.toLowerCase()===r.da.toLowerCase()))return;
+  const s=c.impostazioni;
+  for(const r of s.pron||[]){
+    if(pron.some(x=>x.da.toLowerCase()===r.da.toLowerCase()))continue;
+    if(pron.length>=100){fatto.parziale=true;break;}
     pron=[...pron,{da:r.da,a:r.a}]; fatto.pron++;
-  });
-  if(s.rate>=.5&&s.rate<=3)rate=+s.rate;
-  if(s.pause>=.3&&s.pause<=3)pausa=+s.pause;
-  if(s.fs>=.8&&s.fs<=1.6)fs=+s.fs;
-  if(s.lh>=1.3&&s.lh<=2.4)lh=+s.lh;
-  if(["","light","dark","sepia","black"].includes(s.tema))tema=s.tema;
-  if(!voiceName&&testoOk(s.voiceName,200)){voiceName=s.voiceName; voceUri=testoOk(s.voceUri,300)?s.voceUri:null;}
-  saveSettings();
+  }
+  if(s.rate!==undefined)rate=s.rate;
+  if(s.pause!==undefined)pausa=s.pause;
+  if(s.fs!==undefined)fs=s.fs;
+  if(s.lh!==undefined)lh=s.lh;
+  if(s.tema!==undefined)tema=s.tema;
+  if(!voiceName&&s.voiceName){voiceName=s.voiceName; voceUri=s.voceUri||null;}
+  /* Anche il lettore ridotto e la calibrazione fanno parte della copia. */
+  if(s.mini!==undefined){playerMini=s.mini;miniApplica();}
+  if(s.cps1!==undefined){cps1=s.cps1;etaCal={chars:0,ms:0};}
+  if(!saveSettings())fatto.parziale=true;
   /* punti di lettura */
-  const P=ogg(c.posizioni);
-  Object.keys(P).forEach(k=>{
-    const x=ogg(P[k]), pos=x.pos, anc=ancoraOk(x.anc)&&x.anc.i===pos?x.anc:null;
-    if(!testoOk(k,600)||!Number.isInteger(pos)||pos<0||(playing&&book&&book.key===k))return;
-    const mia=posNuda(k), qm=+(ogg(leggiJson("lettore:anc:"+k)).q||0), qs=anc?+anc.q||0:0;
-    if(mia!==null&&!(+mia<5&&pos>+mia)&&!(qm&&qs>qm))return; // appena cominciato qui, oppure la copia è più fresca
-    if(mia!==null&&+mia===pos)return;
-    try{
-      if(anc)localStorage.setItem("lettore:anc:"+k,JSON.stringify(anc)); else localStorage.removeItem("lettore:anc:"+k);
-      localStorage.setItem("lettore:pos:"+k,String(pos)); fatto.pos++; qui.push(k);
-    }catch(e){}
-  });
-  /* segnalibri: q è il nome; lo stesso punto segnato due volte resta uno */
-  const G=ogg(c.segni);
-  Object.keys(G).forEach(k=>{
-    if(!testoOk(k,600))return;
-    const l=segniDi(k); let n=0, note=0;
-    lista(G[k]).forEach(x=>{
-      if(!x||!Number.isFinite(x.q)||x.q<=0||!ancoraOk(x.a))return;
-      const nota=testoOk(x.nota,400)?x.nota:"", gia=l.find(y=>y.q===x.q||(y.a.s&&y.a.s===x.a.s&&y.a.p===x.a.p));
-      if(gia){if(nota&&!gia.nota){gia.nota=nota;note++;} return;}
-      if(l.length>=300)return;
-      l.push({q:x.q,t:String(x.t||"").slice(0,120),c:String(x.c||"").slice(0,120),a:x.a,...(nota?{nota}:{})}); n++;
-    });
-    if((n||note)&&salvaSegni(k,l))fatto.segni+=n;
-  });
-  /* i libri che qui non ci sono: in fondo allo scaffale, da riaprire col loro file */
-  const l=recenti(), nuovi=lista(c.libri).filter(r=>r&&testoOk(r.key,600)&&testoOk(r.name,400)&&!l.some(x=>x.key===r.key))
-    .filter((r,i,v)=>v.findIndex(x=>x.key===r.key)===i).sort((a,b)=>(+b.quando||0)-(+a.quando||0)).slice(0,Math.max(0,200-l.length))
-    .map(r=>({key:r.key,name:r.name,numPages:+r.numPages||0,frasi:+r.frasi||0,quando:+r.quando||0,cover:null,senza:true}));
-  if(nuovi.length){saveRecenti([...l,...nuovi]); fatto.libri=nuovi.length;}
+  for(const [k,{pos,anc}] of Object.entries(c.posizioni)){
+    if((playing&&book&&book.key===k)||(servizio?.playing&&servizio.chiave===k))continue;
+    const mia=posNuda(k), qm=leggiAncora(k)?.q||0, qs=anc?.q||0;
+    /* Le date note hanno precedenza anche alle prime frasi. Il vecchio
+       criterio serve solo se nessuno dei due punti ha una data. */
+    if(mia!==null&&(qm||qs?qs<=qm:!(+mia<5&&pos>+mia)))continue;
+    if(!scriviSegno(k,pos,anc)){fatto.parziale=true;continue;}
+    fatto.pos++; qui.add(k);
+  }
+  /* Un ritornello può ricorrere nello stesso capoverso: conta anche
+     l'offset. Due note diverse restano modificabili con nomi distinti. */
+  for(const [k,v] of Object.entries(c.segni)){
+    const l=segniDi(k), nomi=new Set(l.map(x=>x.q)); let n=0, note=0;
+    for(const x of v){
+      const nota=x.nota||"", a=x.a;
+      const gia=l.find(y=>y.a.p===a.p&&y.a.o===a.o&&y.a.s===a.s&&(!nota||!y.nota||y.nota===nota));
+      if(gia){if(nota&&!gia.nota){gia.nota=nota;note++;} continue;}
+      if(l.length>=300){fatto.parziale=true;break;}
+      let q=x.q; while(nomi.has(q))q=q>=8640000000000000?1:q+1;
+      nomi.add(q); l.push({q,t:x.t||"",c:x.c||"",a,...(nota?{nota}:{})}); n++;
+    }
+    if(n||note){if(salvaSegni(k,l))fatto.segni+=n;else fatto.parziale=true;}
+  }
+  /* Scaffale deduplicato in una passata, prima dell'ordinamento. */
+  const l=recenti(), viste=new Set(l.map(r=>r.key));
+  const nuovi=c.libri.filter(r=>{if(viste.has(r.key))return false;viste.add(r.key);return true;})
+    .sort((a,b)=>(b.quando||0)-(a.quando||0)).slice(0,Math.max(0,200-l.length))
+    .map(r=>({key:r.key,name:r.name,numPages:r.numPages||0,frasi:r.frasi||0,quando:r.quando||0,cover:null,senza:true}));
+  if(viste.size>200)fatto.parziale=true;
+  if(nuovi.length){if(saveRecenti([...l,...nuovi]))fatto.libri=nuovi.length;else fatto.parziale=true;}
   /* statistiche */
-  const st=ogg(c.statistiche), num=x=>Number.isFinite(x)&&x>0?Math.min(x,1e9):0, oggi=st.giorno===chiaveGiorno()?num(st.oggi):0;
-  if(CAP){try{CAP.LetturaService.unisciStat({totale:num(st.totale),libri:num(st.libri),oggi}).then(renderStats,()=>{});}catch(e){}}
-  else try{
+  const st=c.statistiche, oggi=st&&st.giorno===chiaveGiorno()?st.oggi:0;
+  const attese=[];
+  if(CAP&&st)try{attese.push(CAP.LetturaService.unisciStat({totale:st.totale,libri:st.libri,oggi}));}catch(e){fatto.parziale=true;}
+  else if(st)try{
     const j=leggiJson("lettore:stats")||{};
-    j.tot=Math.max(j.tot||0,num(st.totale)); j.libri=Math.max(j.libri||0,num(st.libri));
+    j.tot=Math.max(j.tot||0,st.totale); j.libri=Math.max(j.libri||0,st.libri);
     if(oggi){j.oggi=Math.max(j.giorno===chiaveGiorno()?j.oggi||0:0,oggi); j.giorno=chiaveGiorno();}
     localStorage.setItem("lettore:stats",JSON.stringify(j));
-  }catch(e){}
+  }catch(e){fatto.parziale=true;}
   /* e adesso si vede tutto */
   applicaAspetto(); opzSync(); rateEtichetta(); pauseEtichetta(); etaAggiorna();
   if(CAP){
-    try{CAP.LetturaService.salta({a:-1,rate:rate,leggi:false,chiave:book?book.key:""}).catch(()=>{});}catch(e){}
+    try{CAP.LetturaService.salta({a:-1,rate,chiave:book?book.key:"",passo:prossimoPasso(book?book.key:"")}).catch(()=>{});}catch(e){}
     caricaVociApp(true);
   }else refreshVoices();
-  if(book&&qui.includes(book.key))setIndex(ritrova(book.key),{scroll:true});
-  riconsegna(); renderRecenti(); renderStats(); if(book)riempiContinua();
+  if(book&&qui.has(book.key))setIndex(ritrova(book.key),{scroll:true,ripristino:true,daNativo:!!servizio});
+  if(servizio&&!servizio.playing&&qui.has(servizio.chiave)){
+    const k=servizio.chiave, {anc,pos}=c.posizioni[k], d=divisione;
+    let a=pos;
+    if(k===book?.key)a=aNativo(idx);
+    else if(anc&&d?.seg.n)a=d.raw?trova(anc,d.raw,d.seg,d.stesse&&anc.p>=0)
+      :Math.round(anc.i/Math.max(1,anc.n-1)*(d.seg.n-1));
+    /* Allinea il servizio prima di accettare altre sue posizioni: il passo
+       scarta anche un getPos già in viaggio durante il ripristino. */
+    try{attese.push(CAP.LetturaService.salta({chiave:k,a,leggi:false,passo:prossimoPasso(k)}));}catch(e){fatto.parziale=true;}
+  }
+  await Promise.all(attese.map(async p=>{try{if((await p)?.ok===false)fatto.parziale=true;}catch(e){fatto.parziale=true;}}));
+  if(book)riconsegna(); renderRecenti(); renderStats(); if(book)riempiContinua();
   return fatto;
 }
-async function ripristinaCopia(file){
+/* Anche «Apri con» e il selettore passano da qui: scegliere un allegato
+   non dà il consenso a cambiare la libreria. Indietro, Esc e velo annullano. */
+FOGLI.push("rip");
+function confermaCopia(c){
+  const el=$("rip"), f=foglioAperto();
+  if(f)chiudiFoglio(f);
+  const data=new Date(c.quando).toLocaleDateString("it-IT",{day:"numeric",month:"long",year:"numeric"});
+  $("ripLab").textContent="La copia del "+data+" aggiorna le impostazioni e unisce libri, punti di lettura, segnalibri, pronunce e statistiche. I testi dei libri non sono inclusi.";
+  return new Promise(ok=>{
+    el._chiuso=()=>{el._chiuso=null;ok(false);};
+    $("ripSi").onclick=()=>{el._chiuso=null;chiudiFoglio(el);ok(true);};
+    $("ripNo").onclick=()=>chiudiFoglio(el);
+    el.onclick=e=>{if(e.target===el)chiudiFoglio(el);};
+    el.onkeydown=e=>{if(e.key==="Escape")chiudiFoglio(el);};
+    apriFoglio(el);
+  });
+}
+async function ripristinaCopia(file,mia=++apertura){
   let c=null;
   try{if(file.size<=2e7)c=JSON.parse((await file.text()).replace(/^\uFEFF/,""));}catch(e){}
+  if(mia!==apertura)return;
   if(!c||c.tipo!==COPIA_TIPO){toast("Questo file non è una copia di sicurezza del Lettore: cerca «Lettore copia» seguito dalla data.",6500);return;}
-  if(!(c.v<=1)){toast("Questa copia viene da una versione più nuova del Lettore: aggiorna l'app e riprova.",6500);return;}
-  const f=unisciCopia(c), n=(x,uno,tanti)=>x?[x+" "+(x===1?uno:tanti)]:[];
+  if(Number.isInteger(c.v)&&c.v>1){toast("Questa copia viene da una versione più nuova del Lettore: aggiorna l'app e riprova.",6500);return;}
+  if(!copiaValida(c)){toast("La copia è incompleta o danneggiata. Non ho cambiato nulla.",6500);return;}
+  if(!await confermaCopia(c)||mia!==apertura)return;
+  const f=await unisciCopia(c), n=(x,uno,tanti)=>x?[x+" "+(x===1?uno:tanti)]:[];
+  if(f.parziale){toast("Copia ripristinata solo in parte. Controlla lo spazio disponibile e riprova.",9000);return;}
   const v=[...n(f.libri,"libro","libri"),...n(f.pos,"punto di lettura","punti di lettura"),...n(f.segni,"segnalibro","segnalibri"),...n(f.pron,"pronuncia","pronunce")];
   toast(v.length?"Copia ripristinata: "+v.join(", ")+"."+(f.libri?" Per leggere un libro scegli di nuovo il suo file.":""):"Copia ripristinata: era già tutto qui.",9000);
 }
@@ -6420,6 +6934,10 @@ let fileVisto=0; // l'ultimo arrivo già trattato: evento e domanda iniziale pos
 function arrivaFile(d){ // la promessa si compie quando il libro è aperto (o si è capito che non si può)
   if(!d||!(d.id>0)||d.id<fileVisto)return Promise.resolve();
   if(d.id===fileVisto&&arrivaFile._stato!=="copio")return arrivaFile._corso;
+  /* Anche un errore o lo stesso libro annulla l'estrazione precedente,
+     prima di attendere fetch o di prendere una scorciatoia. */
+  ++apertura; accogliFile._no="";
+  if(busy.style.display==="block"&&d.stato!=="copio")showState(book?"reader":"landing");
   fileVisto=d.id; arrivaFile._stato=d.stato;
   return arrivaFile._corso=accogliFile(d);
 }
@@ -6428,7 +6946,7 @@ async function accogliFile(d){
   if(f)chiudiFoglio(f);
   if(d.stato==="copio"){toast("Sto ricevendo"+(nome?" «"+nome+"»":" il file")+"…",60000);return;}
   if(d.stato!=="pronto"){try{CAP.LetturaService.fileRicevuto({id:d.id}).catch(()=>{});}catch(e){} toast(FILE_GUAI[d.motivo]||FILE_GUAI.lettura,7000);return;}
-  const L=CAP.LetturaService, mio=d.id;
+  const L=CAP.LetturaService, mio=d.id, mia=apertura;
   let file=null;
   try{
     const r=await fetch(window.Capacitor.convertFileSrc(d.percorso)); if(!r.ok)throw new Error("risposta "+r.status);
@@ -6436,47 +6954,64 @@ async function accogliFile(d){
     if(!file.size||(d.size>0&&file.size!==d.size))throw new Error("arrivati "+file.size+" byte di "+d.size);
   }catch(e){console.error(e); file=null;}
   try{L.fileRicevuto({id:mio}).catch(()=>{});}catch(e){} // la copia provvisoria si può buttare
-  if(mio!==fileVisto)return; // intanto ne è arrivato un altro
+  if(mia!==apertura)return; // intanto ne è arrivato un altro
   if(!file){toast(FILE_GUAI.lettura,7000);return;}
+  /* Un allegato JSON non deve spostare neppure un segnalibro prima del sì. */
+  if(/\.json$/i.test(file.name)){toastEl.classList.remove("show","azione");await handleFile(file);return;}
   /* che cosa si stava leggendo, e dove: la pagina può essere rimasta indietro a schermo spento */
   let fermato="", quale="";
   try{
     const p=await Promise.race([L.getPos(),new Promise(r=>setTimeout(()=>r(null),3000))]);
-    if(p&&p.chiave&&p.i>=0){
-      if(book&&p.chiave===book.key){const i=daNativo(p.i,idx); if(i>=0&&i<sents.length&&i!==idx)setIndex(i,{daNativo:true});}
-      else await segnaAltro(p.chiave,p.i);
+    if(mia!==apertura)return;
+    const valido=p&&!superato(p);
+    if(valido)timerDaServizio(p);
+    if(valido&&p.chiave){
+      if(book&&p.chiave===book.key&&p.i>=0){const i=daNativo(p.i,idx); if(i>=0&&i<sents.length&&i!==idx)setIndex(i,{daNativo:true});}
+      else if(p.i>=0)await segnaAltro(p.chiave,p.i);
       if(p.playing){const r=recenti().find(r=>r.key===p.chiave); fermato=r?"«"+pulisciNome(r.name)+"»":"Il libro di prima"; quale=p.chiave;}
     }
   }catch(e){}
-  if(mio!==fileVisto)return;
+  if(mia!==apertura)return;
   const prima=book;
   toastEl.classList.remove("show","azione");
-  if(book&&sents.length&&file.name+"|"+file.size===book.key){ // è proprio il libro aperto: non lo si ferma e non lo si rilegge
+  if(book&&sents.length&&file.name+"|"+file.size===book.key){
+    /* «Già aperto» vale sullo schermo: se Auto sta leggendo un altro
+       libro occorre fermarlo, lasciando intatta la posizione di questo. */
+    if(quale&&quale!==book.key){stopSpeech();setPlaying(false);}
+    else if(quale){playing=true;updatePlayBtn();}
     showState("reader"); setIndex(idx,{scroll:true,daNativo:true});
-    toast("«"+book.name+"» era già aperto: sei dove l'avevi lasciato."); return;
+    toast(quale&&quale!==book.key?fermato+" è in pausa. Riprendi «"+book.name+"» da qui.":"«"+book.name+"» era già aperto: sei dove l'avevi lasciato."); return;
   }
   await handleFile(file);
+  if(mio!==fileVisto)return;
   if(book===prima)accogliFile._no=toastEl.firstChild?toastEl.firstChild.textContent:""; // perché non si è aperto
   else if(fermato&&quale!==book.key&&mio===fileVisto)
     toast("Ho aperto «"+book.name+"». "+fermato+" è in pausa: lo ritrovi nella libreria, al punto giusto.",7000);
 }
 /* all'avvio: se l'app è stata aperta PER un file, prima lui (e non il libro di ieri) */
+/* fileRicevuto libera la copia prima che il testo sia pronto: «nessuno»
+   non significa che l'evento abbia finito. Segui anche chi lo sostituisce. */
+async function attendiArrivo(){
+  let corso;
+  do{corso=arrivaFile._corso; await corso;}while(corso!==arrivaFile._corso);
+  return !!book;
+}
 async function fileAllAvvio(entro){
   if(!CAP||typeof CAP.LetturaService.fileInArrivo!=="function")return false;
   let d=null; try{d=await entro(CAP.LetturaService.fileInArrivo(),4000);}catch(e){}
-  if(!d||!(d.id>0))return false;
+  if(!d||!(d.id>0))return attendiArrivo();
   if(d.stato==="copio"){ // un file grande, o che sta scendendo da internet
     busyMsg.textContent="Sto ricevendo il file…"; showState("busy");
     const fine=Date.now()+120000;
     while(d&&d.stato==="copio"&&Date.now()<fine){
       await new Promise(r=>setTimeout(r,400));
-      if(book)return true; // l'ha già aperto l'evento
+      if(arrivaFile._stato==="pronto"||book)return attendiArrivo(); // l'ha già aperto l'evento
       try{d=await entro(CAP.LetturaService.fileInArrivo(),4000)||d;}catch(e){}
     }
   }
-  if(d.stato!=="pronto"){arrivaFile._dopo=d; return false;} // prima il libro di sempre, poi il motivo
-  await arrivaFile(d);
-  return !!book;
+  if(d.stato==="pronto")arrivaFile(d);
+  else if(d.id>0&&d.id>fileVisto)arrivaFile._dopo=d; // prima la cache, poi il motivo
+  return attendiArrivo();
 }
 
 /* ============================== boot ============================== */
@@ -6496,8 +7031,10 @@ async function fileAllAvvio(entro){
     if(await fileAllAvvio(entro))return;
     let posNativa=null;
     if(CAP){try{posNativa=await entro(CAP.LetturaService.getPos().catch(()=>null),4000);}catch(e){}}
+    if(arrivaFile._corso&&await attendiArrivo())return;
     const b=await entro(cachedBook(),8000);
-    if(book)return; // l'utente ha già aperto un file mentre leggevamo la cache
+    if(superato(posNativa))posNativa=null;
+    if(book||(arrivaFile._corso&&await attendiArrivo()))return; // l'utente ha già aperto un file mentre leggevamo la cache
     if(b&&b.pars&&b.pars.length){
       /* se il servizio sta già leggendo questo libro (partito da Android Auto,
          o Activity ricreata), lo stato va preso PRIMA di impaginare: altrimenti
@@ -6511,13 +7048,11 @@ async function fileAllAvvio(entro){
         if(!dalNativo)segnaAltro(posNativa.chiave,posNativa.i).then(si=>{if(si)renderRecenti();});
         if(posNativa.playing&&!dalNativo&&posNativa.chiave){playing=true;updatePlayBtn();} // si sente un altro libro: ⏸ deve fermarlo
       }
-      if(posNativa&&typeof posNativa.timer==="number"&&posNativa.timer>0){
-        sleepAt=Date.now()+posNativa.timer*1000; sleepChip();
-      }else if(posNativa&&posNativa.timerCapitolo){sleepCap=true; sleepChip();}
     }else{
       showState("landing");
       if(l.length&&!b)toast("Non sono riuscito a riaprire l'ultimo libro: toccalo nella libreria per riprovare.",6000);
     }
+    timerDaServizio(posNativa);
   }catch(e){
     console.error(e);
     if(!book||!sents.length)showState("landing");

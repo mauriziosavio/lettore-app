@@ -62,8 +62,8 @@ final class MotoreDoppio implements MotoreVoce {
         if (!usaNeurale) return sistema.ripiega();
         ripiegata = true;
         passaA(false);
-        sistema.applicaVoce();
-        return true;                     // se nemmeno lei va, la Regia se ne accorge da sola
+        /* una classica del telefono, non una voce generativa di Google: qui serve certezza */
+        return sistema.ripiegaClassica();
     }
 
     @Override public void prepara() { attivo().prepara(); }
