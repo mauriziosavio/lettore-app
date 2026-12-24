@@ -26,6 +26,13 @@ class Andatura {
 
     synchronized int passi() { return calore >= CALDO ? PASSI_MINIMI : passi; }
 
+    /** Il collaudo vale anche per il motore già in mano al servizio. */
+    synchronized int collaudo(float rapporto) {
+        passi = rapporto > FATICA ? PASSI_MINIMI : PASSI;
+        daCapo();
+        return passi;
+    }
+
     void calore(int stato) { calore = stato; }
 
     /** Una sintesi finita. I pezzetti cortissimi non dicono niente sulla velocità. */

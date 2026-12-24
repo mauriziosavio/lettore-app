@@ -185,4 +185,27 @@ public class RegiaNeuraleTest extends BancoNeurale {
         assertTrue(sistema.sentiti.isEmpty());
         assertTrue(regia.suona());
     }
+
+    @Test public void laRiservaDelLettoreEUnaClassicaAncheATtsFreddo() {
+        sistema.generativa = true;
+        modello.guastoCarico = new UnsatisfiedLinkError();
+        leggi(0);
+        finche("ripiego", () -> !doppio.neurale());
+        orologio.avanza(2000);
+        assertFalse(sistema.sentiti.isEmpty());
+        assertEquals("riserva", sistema.voce);
+        assertFalse(doppio.delicata());
+        assertEquals(4, scelta);
+    }
+
+    @Test public void unaVoceGiaBloccataUsaLaClassicaFinDalPrimoBrano() {
+        scelta = MotoreDoppio.RISERVA;
+        doppio.applicaVoce();
+        sistema.generativa = true;
+        leggi(0);
+        orologio.avanza(2000);
+        assertEquals("riserva", sistema.voce);
+        assertEquals(frasi.get(0), sistema.testiSentiti().get(0));
+        assertTrue(modello.chiesti.isEmpty());
+    }
 }

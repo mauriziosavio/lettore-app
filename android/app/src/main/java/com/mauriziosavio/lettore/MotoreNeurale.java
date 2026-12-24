@@ -3,6 +3,7 @@ package com.mauriziosavio.lettore;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
@@ -98,7 +99,6 @@ final class MotoreNeurale implements MotoreVoce {
     private final ArrayDeque<Segno> segni = new ArrayDeque<>();
     private long scritti = 0;            // campioni dati all'uscita dall'ultimo taglio
     private float ritmo = 1f;            // velocità di quello che si sta consegnando
-    private long pronti = 0;             // campioni sintetizzati e non ancora scritti
     private float suonaA = 1f;           // velocità dell'uscita
     private boolean riempie = true;
     private boolean scalda = false, stringe = false;
@@ -138,21 +138,21 @@ final class MotoreNeurale implements MotoreVoce {
     /** L'ultimo guasto, per «Copia dettagli». */
     String guasto() { return guasto; }
 
-    /** Risponde subito di sì: il modello si carica intanto, e se non va lo dirà il primo brano
-     *  con un errore, che la Regia sa come trattare. */
+    /** Risponde appena partiti i due fili. Il modello si carica intanto:
+     *  se non va lo dirà il primo brano con un errore. */
     @Override
     public void prepara() {
         final int v;
+        final boolean ok;
         synchronized (porta) {
             if (creato) return;
-            creato = true;
-            scalda = true;
+            ok = avvia();
+            creato = scalda = ok;
             v = vita;
-            avvia();
         }
         principale.execute(() -> {
-            synchronized (porta) { if (v != vita) return; }
-            if (ascolto != null) ascolto.suPronto(true);
+            synchronized (porta) { if (v != vita || ok != creato) return; }
+            if (ascolto != null) ascolto.suPronto(ok);
         });
     }
 
@@ -168,7 +168,6 @@ final class MotoreNeurale implements MotoreVoce {
             b.velocita = ritmo = velocita;
             taglia(b, testo, coda.isEmpty());
             coda.add(b);
-            avvia();
             porta.notifyAll();
             return true;
         }
@@ -220,7 +219,6 @@ final class MotoreNeurale implements MotoreVoce {
         coda.clear();
         segni.clear();
         scritti = 0;
-        pronti = 0;
         riempie = true;
         if (uscita != null) uscita.taglia();
     }
@@ -261,17 +259,34 @@ final class MotoreNeurale implements MotoreVoce {
     private void consegna(Pezzo p, Fatto f) {
         p.pcm = f.pcm;
         p.parole = f.parole;
-        pronti += f.pcm.length;
     }
 
     /* ---- i fili ---- */
 
-    private void avvia() {
-        if (avviati) return;
-        avviati = true;
+    /** Sotto porta: anche se parte un solo filo, non fa un passo prima di sapere
+     *  se ci sono entrambi. Se manca memoria, quel filo trova già cambiata la vita. */
+    private boolean avvia() {
         final int v = vita;
-        fili.newThread(() -> sintetizza(v)).start();
-        fili.newThread(() -> scrive(v)).start();
+        boolean prenotato = false;
+        try {
+            if (!sintesi.prenota()) { guasto = "sintesi occupata o bloccata"; return false; }
+            prenotato = true;
+            Thread scrittore = fili.newThread(() -> scrive(v));
+            Thread lettore = fili.newThread(() -> {
+                try { sintetizza(v); } finally { sintesi.restituisci(); }
+            });
+            scrittore.start();
+            lettore.start();
+            avviati = true;
+            return true;
+        } catch (Throwable t) { // anche start() può lanciare OutOfMemoryError
+            vita++;
+            avviati = false;
+            if (prenotato) sintesi.restituisci();
+            guasto = String.valueOf(t);
+            porta.notifyAll();
+            return false;
+        }
     }
 
     private void avvisa(int g, java.util.function.Consumer<Ascolto> notizia) {
@@ -308,7 +323,11 @@ final class MotoreNeurale implements MotoreVoce {
                     carico = true;
                     sintesi.carica();
                     int hz = sintesi.hertz();
-                    synchronized (porta) { if (v == vita && hertz != hz) { hertz = hz; porta.notifyAll(); } }
+                    synchronized (porta) {
+                        if (v != vita) return; // il modello può essersi aperto mentre lo si toglieva
+                        if (hertz != hz) { hertz = hz; porta.notifyAll(); }
+                        if (g != gen) continue;
+                    }
                     ultimo = adesso();
                     if (p == null) continue;
                     if (andatura.basta()) throw new IllegalStateException("troppo lenta o telefono caldo");
@@ -330,7 +349,7 @@ final class MotoreNeurale implements MotoreVoce {
                     final String id = b.id;
                     synchronized (porta) {
                         if (v != vita) return;
-                        if (g != gen) continue;
+                        if (g != gen || b.guasto) continue;
                         b.guasto = true;
                     }
                     avvisa(g, a -> a.suErrore(id, ERRORE_SINTESI));
@@ -347,14 +366,23 @@ final class MotoreNeurale implements MotoreVoce {
     /** Il primo brano con qualcosa da sintetizzare, se la scorta d'audio lo chiede. Dopo un
      *  brano guasto non si va: la Regia ripartirà da lì. */
     private Brano daFare() {
-        if (hertz > 0) {
-            if (pronti >= (long) (PIENO * ritmo * hertz)) riempie = false;
-            else if (pronti < (long) (VUOTO * ritmo * hertz)) riempie = true;
-        }
-        if (!riempie) return null;
+        /* Dopo un salto ci può essere mezzo minuto già in memoria DIETRO un buco.
+           Conta solo quello che possiamo scrivere subito, fino al primo pezzo mancante. */
+        long pronti = 0;
         for (Brano b : coda) {
             if (b.guasto) return null;
-            if (primoVuoto(b) != null) return b;
+            for (int k = b.k; k < b.pezzi.size(); k++) {
+                short[] pcm = b.pezzi.get(k).pcm;
+                if (pcm == null) {
+                    if (pronti == 0 || pronti < (long) (VUOTO * ritmo * hertz)) riempie = true;
+                    return riempie ? b : null;
+                }
+                pronti += Math.max(0, pcm.length - (k == b.k ? b.fatti : 0));
+                if (hertz > 0 && pronti >= (long) (PIENO * ritmo * hertz)) {
+                    riempie = false;
+                    return null;
+                }
+            }
         }
         return null;
     }
@@ -367,12 +395,13 @@ final class MotoreNeurale implements MotoreVoce {
     private Fatto fai(Pezzo p, Brano b, int hz) throws Exception {
         long t0 = adesso();
         float[] x = sintesi.genera(p.testo, b.voce, andatura.passi());
-        /* chi ascolta a 1,5× consuma l'audio una volta e mezza più in fretta */
-        andatura.misura(adesso() - t0, x == null ? 0 : (long) (x.length * 1000L / hz / b.velocita));
+        long durata = adesso() - t0;
         short[] pcm = Suono.prepara(x, hz);
         /* "fatto" senza una voce dentro, o in un lampo: mai far finta di aver letto */
         if (pcm == null || pcm.length * 1000L / hz < p.testo.length() * 15L)
             throw new IllegalStateException("sintesi muta");
+        /* L'anticipo si consuma alla velocità d'ascolto e senza i silenzi scartati. */
+        andatura.misura(durata, (long) (pcm.length * 1000.0 / hz / b.velocita));
         return new Fatto(pcm, Parole.tempi(p.testo, pcm, hz));
     }
 
@@ -397,7 +426,12 @@ final class MotoreNeurale implements MotoreVoce {
                 int hz;
                 synchronized (porta) {
                     if (v != vita) return;
+                    if (sintesi.bloccata()) throw new IllegalStateException("sintesi bloccata");
                     hz = hertz;
+                    if (hz == 0 && !coda.isEmpty()) {
+                        porta.wait(1000); // anche il primo caricamento può non tornare
+                        continue;
+                    }
                     if (hz == 0 || coda.isEmpty() && segni.isEmpty()) {
                         long resta = aperta ? fermaDa + CHIUDI_USCITA - adesso() : 0;
                         if (!aperta || resta > 0) { porta.wait(resta); continue; }
@@ -450,12 +484,17 @@ final class MotoreNeurale implements MotoreVoce {
     private void guastaTutti(String perche) {
         guasto = perche;
         final int g = gen;
+        /* Anche un brano già scritto per intero può essere rimasto nell'AudioTrack.
+           Prima i suoi segni, poi la coda, una volta sola per id. */
+        LinkedHashSet<String> ids = new LinkedHashSet<>();
+        for (Segno s : segni) ids.add(s.id);
         segni.clear();
-        List<String> ids = new ArrayList<>();
-        for (Brano b : coda) if (!b.guasto) { b.guasto = true; ids.add(b.id); }
+        for (Brano b : coda) {
+            if (b.guasto) ids.remove(b.id);
+            else { b.guasto = true; ids.add(b.id); }
+        }
         for (String id : ids) avvisa(g, a -> a.suErrore(id, ERRORE_SINTESI));
         coda.clear();
-        pronti = 0;
     }
 
     private void annuncia(Uscita u) {
@@ -465,9 +504,12 @@ final class MotoreNeurale implements MotoreVoce {
         final long ora = orologio.getAsLong();
         for (Segno s; (s = segni.peek()) != null && s.a <= usciti; ) {
             final Segno q = segni.poll();
+            /* Un giro in ritardo può raccogliere insieme inizio e fine. Risaliamo
+               all'ora di ciascun campione, prima di passare al thread principale. */
+            final long quando = ora - Math.round((usciti - q.a) * 1000.0 / hertz / suonaA);
             avvisa(g, a -> {
-                if (q.tipo == INIZIO) a.suInizio(q.id, ora);
-                else if (q.tipo == FINE) a.suFine(q.id, ora);
+                if (q.tipo == INIZIO) a.suInizio(q.id, quando);
+                else if (q.tipo == FINE) a.suFine(q.id, quando);
                 else a.suParola(q.id, q.car);
             });
         }
@@ -494,7 +536,6 @@ final class MotoreNeurale implements MotoreVoce {
                     if (p.parole != null) for (int[] w : p.parole)
                         segni.add(new Segno(scritti + 1 + w[1], PAROLA, b.id, p.inizio + w[0]));
                 }
-                if (b.fatti < n) pronti -= Math.min(preso, n - b.fatti);
                 b.fatti += preso;
                 scritti += preso;
                 if (daFare() != null) porta.notifyAll();

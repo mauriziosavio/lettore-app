@@ -1,6 +1,9 @@
 package com.mauriziosavio.lettore;
 
 import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -9,8 +12,12 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.LongSupplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -52,13 +59,22 @@ final class Magazzino {
         void preparo();
     }
 
+    interface Rete { HttpURLConnection apri(URL dove) throws IOException; }
+    interface Scrittura { FileOutputStream crea(File file) throws IOException; }
     interface Attesa { void dormi(long ms) throws InterruptedException; }
 
     private static final long MARGINE = 60L << 20;       // spazio da lasciare al telefono
     private static final long[] RIPROVE = {1000, 3000, 8000, 15000, 30000};
+    static final int TENTATIVI = 12;
+    static final long TEMPO_MS = 30 * 60_000L;
+    private static final Pattern INTERVALLO = Pattern.compile("(?i)bytes ([0-9]+)-([0-9]+)/([0-9]+)");
+    LongSupplier ora = () -> System.nanoTime() / 1_000_000;
+    private volatile boolean guasta;
     int attesaRete = 20_000;                             // ms, le prove lo accorciano
     boolean soloSicuro = true;                           // https; le prove usano un server in casa
     Attesa attesa = Thread::sleep;
+    Rete rete = url -> (HttpURLConnection) url.openConnection();
+    Scrittura scrittura = FileOutputStream::new;
 
     private final File radice;
     private final Pacchetto pacchetto;
@@ -76,10 +92,65 @@ final class Magazzino {
     /** C'è tutto e della misura giusta (le impronte si sono controllate all'arrivo). */
     boolean installato() {
         File d = cartella();
-        if (!d.isDirectory()) return false;
+        if (guasta || !d.isDirectory()) return false;
         for (Map.Entry<String, Voce> e : pacchetto.file.entrySet())
             if (new File(d, e.getKey()).length() != e.getValue().peso) return false;
         return true;
+    }
+
+    /** La ricevuta viaggia nella cartella attivata. Comprende anche le impronte
+     *  attese: se cambiano con un aggiornamento dell'app si ricontrolla tutto. */
+    private byte[] ricevuta(File d) throws IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(b)) {
+            for (Map.Entry<String, Voce> e : pacchetto.file.entrySet()) {
+                File f = new File(d, e.getKey());
+                out.writeUTF(e.getKey());
+                out.writeUTF(e.getValue().sha256);
+                out.writeLong(f.length());
+                out.writeLong(f.lastModified());
+            }
+        }
+        return b.toByteArray();
+    }
+
+    private static void segna(File d, byte[] dati) throws IOException {
+        try (FileOutputStream out = new FileOutputStream(new File(d, ".verifica"))) {
+            out.write(dati);
+            out.getFD().sync();
+        }
+    }
+
+    /** Solo sul filo di lavoro, prima di aprire il modello. Una vecchia
+     *  installazione senza ricevuta si controlla e si aggiorna sul posto. */
+    boolean verificato(boolean dopoCrash) {
+        if (!installato()) return false;
+        File d = cartella(), marca = new File(d, ".verifica");
+        try {
+            byte[] prima = ricevuta(d);
+            if (!dopoCrash && marca.length() == prima.length) {
+                try (DataInputStream in = new DataInputStream(new FileInputStream(marca))) {
+                    byte[] salvata = new byte[prima.length];
+                    in.readFully(salvata);
+                    if (Arrays.equals(prima, salvata)) return true;
+                } catch (IOException ignored) { } // se c'è un dubbio, tutte le impronte
+            }
+            butta(marca);
+            MessageDigest sha = MessageDigest.getInstance("SHA-256");
+            byte[] b = new byte[1 << 16];
+            for (Map.Entry<String, Voce> e : pacchetto.file.entrySet()) {
+                try (InputStream in = new FileInputStream(new File(d, e.getKey()))) {
+                    for (int n; (n = in.read(b)) > 0; ) sha.update(b, 0, n);
+                }
+                if (!esa(sha.digest()).equals(e.getValue().sha256)) {
+                    guasta = true; // si può riscaricare
+                    return false;
+                }
+            }
+            if (!Arrays.equals(prima, ricevuta(d))) return false;
+            segna(d, prima);
+            return true;
+        } catch (Exception e) { return false; }
     }
 
     /** Quanto c'è già di uno scaricamento interrotto. */
@@ -88,108 +159,179 @@ final class Magazzino {
     void annulla() {
         annullato = true;
         final HttpURLConnection l = linea;
-        if (l != null) try { l.disconnect(); } catch (Throwable ignored) { } // sveglia chi sta leggendo
+        if (l != null) try { l.disconnect(); } catch (Throwable ignored) { }
+    }
+
+    void scarica(long spazioLibero, Avanzamento a) throws Guasto, InterruptedException {
+        scarica(() -> spazioLibero, a);
     }
 
     /** Fino in fondo: scarica, controlla, attiva. Mai due insieme sullo stesso Magazzino. */
-    void scarica(long spazioLibero, Avanzamento a) throws Guasto, InterruptedException {
+    void scarica(LongSupplier spazioLibero, Avanzamento a) throws Guasto, InterruptedException {
         try { tutto(spazioLibero, a); }
-        finally { annullato = false; } // alla fine, non all'inizio: vale anche un annulla arrivato prima
+        finally { annullato = false; } // vale anche un annulla arrivato prima
     }
 
-    private void tutto(long spazioLibero, Avanzamento a) throws Guasto, InterruptedException {
-        if (installato()) return;
+    private File nuova() { return new File(radice, pacchetto.nome + ".nuova"); }
+    private File ripresa() { return new File(radice, pacchetto.nome + ".ripresa"); }
+    private void daCapo() { butta(ripresa()); butta(parte()); }
+    private long massimo() { return pacchetto.peso + pacchetto.peso / 10; }
+
+    private void tutto(LongSupplier spazioLibero, Avanzamento a) throws Guasto, InterruptedException {
+        butta(nuova()); // se Android ha interrotto l'apertura, prima di misurare lo spazio
+        if (verificato(false)) { a.preparo(); return; }
         if (!radice.isDirectory() && !radice.mkdirs()) throw new Guasto("spazio", "cartella");
+        if (scaricati() > 0 && leggiRipresa() == null) daCapo();
         long serve = Math.max(0, pacchetto.peso - scaricati()) + pacchetto.aperto() + MARGINE;
-        if (spazioLibero < serve) throw new Guasto("spazio", spazioLibero + " di " + serve);
-        int vuote = 0; // riprove di fila senza un byte in più
-        while (true) {
+        long libero = spazioLibero.getAsLong();
+        if (libero < serve) throw new Guasto("spazio", libero + " di " + serve);
+        int vuote = 0;
+        long inizio = ora.getAsLong();
+        for (int k = 1; ; k++) {
             long prima = scaricati();
             try {
-                if (tira(a)) break;
+                tira(a, inizio);
+                break;
             } catch (IOException e) {
                 if (annullato) throw new Guasto("annullato", "");
-                if (radice.getUsableSpace() < 1 << 20) throw new Guasto("spazio", String.valueOf(e));
+                if (pieno(e)) throw new Guasto("spazio", String.valueOf(e));
                 if (scaricati() > prima) vuote = 0;
-                if (vuote >= RIPROVE.length) throw new Guasto("rete", String.valueOf(e));
+                /* Anche se si alternano una mezza risposta e una ripresa rifiutata. */
+                if (k >= TENTATIVI || vuote >= RIPROVE.length || resta(inizio) <= RIPROVE[vuote])
+                    throw new Guasto("rete", String.valueOf(e));
                 attesa.dormi(RIPROVE[vuote++]);
-                if (annullato) throw new Guasto("annullato", "");
             }
         }
         a.preparo();
         installa();
     }
 
-    /** Un tentativo dalla posizione raggiunta. true = il file è tutto qui. */
-    private boolean tira(Avanzamento a) throws IOException, Guasto {
+    private long resta(long inizio) throws Guasto {
+        if (annullato) throw new Guasto("annullato", "");
+        long ms = TEMPO_MS - (ora.getAsLong() - inizio);
+        if (ms <= 0) throw new Guasto("rete", "tempo esaurito");
+        return ms;
+    }
+
+    /** Senza un'identità forte e una misura nota non si cuciono due risposte. */
+    private static final class Ripresa {
+        final String etag;
+        final long totale;
+        Ripresa(String e, long t) { etag = e; totale = t; }
+    }
+
+    private static boolean forte(String e) {
+        return e != null && e.length() <= 1024 && e.matches("\"[!#-~]*\"");
+    }
+
+    private Ripresa leggiRipresa() {
+        try (DataInputStream in = new DataInputStream(new FileInputStream(ripresa()))) {
+            String etag = in.readUTF();
+            long totale = in.readLong();
+            /* Un file GIÀ completo può aspettare spazio per l'estrazione anche
+               se il server non sa riprendere. Mai inviare un If-Range vuoto. */
+            if (totale > 0 && totale <= massimo() && scaricati() <= totale
+                    && (forte(etag) || etag.isEmpty() && scaricati() == totale))
+                return new Ripresa(etag, totale);
+        } catch (IOException ignored) { }
+        return null;
+    }
+
+    private void salvaRipresa(String etag, long totale) throws IOException {
+        butta(ripresa());
+        if (totale <= 0 || etag == null) return;
+        try (DataOutputStream out = new DataOutputStream(new FileOutputStream(ripresa()))) {
+            out.writeUTF(etag);
+            out.writeLong(totale);
+        }
+    }
+
+    private static boolean combacia(String intervallo, long da, long totale, long lungo) {
+        if (intervallo == null) return false;
+        Matcher m = INTERVALLO.matcher(intervallo);
+        try {
+            return m.matches() && Long.parseLong(m.group(1)) == da
+                && Long.parseLong(m.group(2)) == totale - 1 && Long.parseLong(m.group(3)) == totale
+                && (lungo < 0 || lungo == totale - da);
+        } catch (NumberFormatException e) { return false; }
+    }
+
+    /** Un tentativo dalla posizione raggiunta. */
+    private void tira(Avanzamento a, long inizio) throws IOException, Guasto {
+        int attesaMs = (int) Math.min(attesaRete, resta(inizio));
         File parte = parte();
-        long da = parte.length();
+        Ripresa r = leggiRipresa();
+        long da = r == null ? 0 : parte.length();
+        if (r != null && da == r.totale) return; // già tutto, mancano le impronte
         URL url = new URL(pacchetto.url);
         if (soloSicuro && !"https".equals(url.getProtocol())) throw new Guasto("scaricamento", "non sicuro");
-        HttpURLConnection c = (HttpURLConnection) url.openConnection();
+        HttpURLConnection c = rete.apri(url);
         linea = c;
         try {
-            c.setConnectTimeout(attesaRete);
-            c.setReadTimeout(attesaRete);
-            c.setRequestProperty("Accept-Encoding", "identity"); // i pesi sono quelli del file
-            if (da > 0) c.setRequestProperty("Range", "bytes=" + da + "-");
-            if (annullato) throw new Guasto("annullato", "");
+            resta(inizio); // anche un annulla fra apertura e registrazione della linea
+            c.setConnectTimeout(attesaMs);
+            c.setReadTimeout(attesaMs);
+            c.setRequestProperty("Accept-Encoding", "identity");
+            if (da > 0) {
+                c.setRequestProperty("Range", "bytes=" + da + "-");
+                c.setRequestProperty("If-Range", r.etag);
+            }
             int esito = c.getResponseCode();
+            resta(inizio);
             if (soloSicuro && !"https".equals(c.getURL().getProtocol())) throw new Guasto("scaricamento", "non sicuro");
-            if (esito == 416) { // oltre la fine: o c'è già tutto, o quello che c'è non vale
-                long totale = totale(c.getHeaderField("Content-Range"));
-                if (totale > 0 && totale == da) return true;
-                butta(parte);
-                throw new IOException("ripresa rifiutata");
-            }
-            if (esito == 206 && inizio(c.getHeaderField("Content-Range")) != da) {
-                butta(parte);
-                throw new IOException("ripresa sbagliata");
-            }
             if (esito >= 500 || esito == 408 || esito == 429) throw new IOException("server " + esito);
-            if (esito != 200 && esito != 206) throw new Guasto("scaricamento", "server " + esito);
-            if (esito == 200) da = 0; // il server riparte da capo: anche noi
+            String etag = c.getHeaderField("ETag");
             long lungo = c.getContentLengthLong();
-            long totale = lungo > 0 ? da + lungo : pacchetto.peso;
-            /* la pagina «accedi al Wi-Fi» di un albergo risponde 200 anche lei */
-            if (lungo > 0 && Math.abs(totale - pacchetto.peso) > pacchetto.peso / 10)
-                throw new Guasto(esito == 200 && lungo < 1 << 20 ? "rete" : "scaricamento", "pesa " + totale);
+            if (esito == 416 || esito == 206 && (da == 0 || !r.etag.equals(etag)
+                    || !combacia(c.getHeaderField("Content-Range"), da, r.totale, lungo))) {
+                daCapo();
+                throw new IOException("ripresa incoerente");
+            }
+            if (esito != 200 && esito != 206) throw new Guasto("scaricamento", "server " + esito);
+            if (esito == 200) da = 0; // anche quando il server ha rifiutato If-Range
+            long totale = esito == 206 ? r.totale : lungo;
+            if (totale >= 0 && (totale > massimo() || totale < pacchetto.peso - pacchetto.peso / 10))
+                throw new Guasto(esito == 200 && totale < Math.min(pacchetto.peso, 1 << 20)
+                    ? "rete" : "scaricamento", "pesa " + totale);
+            long limite = totale < 0 ? massimo() : totale;
             try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(parte, da > 0)) {
+                if (da == 0) salvaRipresa(forte(etag) ? etag : null, totale); // dopo aver troncato la parte vecchia
                 byte[] b = new byte[1 << 16];
                 long fatti = da;
-                a.passo(fatti, totale);
-                for (int n; (n = in.read(b)) >= 0; ) {
-                    if (annullato) throw new Guasto("annullato", "");
+                long attesi = totale < 0 ? pacchetto.peso : totale;
+                a.passo(fatti, attesi);
+                while (true) {
+                    resta(inizio);
+                    int n = in.read(b, 0, (int) Math.min(b.length, limite - fatti + 1));
+                    resta(inizio);
+                    if (n < 0) break;
+                    if (n > limite - fatti) {
+                        daCapo();
+                        throw new Guasto("scaricamento", "troppi byte");
+                    }
                     out.write(b, 0, n);
                     fatti += n;
-                    a.passo(fatti, totale);
+                    a.passo(fatti, attesi);
                 }
-                if (annullato) throw new Guasto("annullato", "");
-                if (fatti < totale && lungo > 0) throw new IOException("interrotto a " + fatti);
+                if (fatti < totale) throw new IOException("interrotto a " + fatti);
                 out.getFD().sync();
+                if (totale < 0 || !forte(etag)) salvaRipresa("", fatti);
             }
-            return true;
         } finally {
             linea = null;
             try { c.disconnect(); } catch (Throwable ignored) { }
         }
     }
 
-    /** "bytes 100-199/200" → 100; -1 se non si capisce. */
-    static long inizio(String r) {
-        try { return Long.parseLong(r.replaceFirst("(?i)^bytes\\s+(\\d+)-.*$", "$1")); }
-        catch (RuntimeException e) { return -1; }
-    }
-
-    private static long totale(String r) {
-        try { return Long.parseLong(r.substring(r.lastIndexOf('/') + 1).trim()); }
-        catch (RuntimeException e) { return -1; }
+    private boolean pieno(Exception e) {
+        return radice.getUsableSpace() < 1 << 20 || String.valueOf(e).contains("ENOSPC")
+            || String.valueOf(e).contains("No space left on device");
     }
 
     /** Apre il pacchetto in una cartella provvisoria, controlla ogni file, e solo alla fine le
      *  dà il nome buono: o la voce c'è tutta, o non c'è. */
     void installa() throws Guasto {
-        File nuova = new File(radice, pacchetto.nome + ".nuova"), parte = parte();
+        File nuova = nuova(), parte = parte();
         butta(nuova);
         try {
             if (!nuova.mkdirs()) throw new Guasto("spazio", "cartella");
@@ -201,7 +343,7 @@ final class Magazzino {
                     if (v == null) throw new Guasto("scaricamento", "file in più: " + e.getName());
                     MessageDigest sha = MessageDigest.getInstance("SHA-256");
                     long peso = 0;
-                    try (FileOutputStream out = new FileOutputStream(new File(nuova, e.getName()))) {
+                    try (FileOutputStream out = scrittura.crea(new File(nuova, e.getName()))) {
                         for (int n; (n = z.read(b)) > 0; ) {
                             if (annullato) throw new Guasto("annullato", "");
                             peso += n;
@@ -216,18 +358,20 @@ final class Magazzino {
                 }
             }
             if (!mancano.isEmpty()) throw new Guasto("scaricamento", "mancano " + mancano.keySet());
+            segna(nuova, ricevuta(nuova));
             butta(cartella());
             if (!nuova.renameTo(cartella())) throw new Guasto("spazio", "attivazione");
-            butta(parte);
+            guasta = false;
+            daCapo();
             pulisci();
         } catch (Guasto g) {
             butta(nuova);
-            if (g.motivo.equals("scaricamento")) butta(parte); // è il file a non andare: da capo
+            if (g.motivo.equals("scaricamento")) daCapo(); // è il file a non andare: da capo
             throw g;
         } catch (Exception e) {
+            boolean pieno = pieno(e); // prima di liberare anche 145 MB
             butta(nuova);
-            boolean pieno = radice.getUsableSpace() < 1 << 20;
-            if (!pieno) butta(parte); // zip rotto
+            if (!pieno) daCapo(); // zip rotto
             throw new Guasto(pieno ? "spazio" : "scaricamento", String.valueOf(e));
         }
     }

@@ -8,6 +8,23 @@ import android.os.Handler;
 final class AssaggioLettore {
     private static final int RIPOSO = 60_000;
 
+    /* Solo sul thread principale. Anche un assaggio di una Activity in chiusura
+       deve lasciare il modello prima che se ne tolgano i file. */
+    private static final java.util.Set<AssaggioLettore> aperti =
+        java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+    private int ultimo;
+
+    static void fermaTutti() {
+        for (AssaggioLettore a : new java.util.ArrayList<>(aperti)) {
+            try {
+                synchronized (a.anteprima) {
+                    if (a.anteprima.vale(a.ultimo)) a.anteprima.ferma();
+                }
+            } catch (Throwable ignored) { } // il ponte può essere già sparito
+            a.chiudi();
+        }
+    }
+
     private final Handler main;
     private final Anteprima anteprima;
     private MotoreNeurale motore;
@@ -16,9 +33,13 @@ final class AssaggioLettore {
     AssaggioLettore(Handler main, Anteprima a) { this.main = main; anteprima = a; }
 
     void suona(Context c, int g, int voce, String testo, float velocita) {
+        PonteLettore ponte = PonteLettore.di(c);
+        if (!ponte.disponibile()) { anteprima.fallita(g); return; }
         main.removeCallbacks(riposo);
+        ultimo = g;
         if (motore == null) {
-            motore = PonteLettore.di(c).motore(main);
+            aperti.add(this);
+            motore = ponte.motore(main);
             motore.ascolta(new MotoreVoce.Ascolto() {
                 @Override public void suPronto(boolean ok) { }
                 @Override public void suInizio(String id) { }
@@ -42,5 +63,6 @@ final class AssaggioLettore {
         main.removeCallbacks(riposo);
         if (motore != null) motore.chiudi();
         motore = null;
+        aperti.remove(this);
     }
 }

@@ -16,6 +16,7 @@ final class UscitaAudio implements Uscita {
     private boolean suona = false;
     private float velocita = 1f;
     private long usciti = 0;
+    private Orologio orologio = new Orologio();
     private final AudioTimestamp ora = new AudioTimestamp();
 
     @Override
@@ -62,12 +63,12 @@ final class UscitaAudio implements Uscita {
     public long usciti() {
         if (t == null || !suona) return usciti;
         try {
-            long testina = t.getPlaybackHeadPosition() & 0xffffffffL, u = testina;
-            if (t.getTimestamp(ora)) {
-                long q = ora.framePosition + (long) ((System.nanoTime() - ora.nanoTime) * (velocita * hertz / 1e9));
-                if (q <= testina && q > testina - hertz) u = q;
-            }
-            if (u > usciti) usciti = u;
+            long testina = t.getPlaybackHeadPosition() & 0xffffffffL;
+            boolean noto = false;
+            try { noto = t.getTimestamp(ora); } catch (Throwable ignored) { }
+            long adesso = System.nanoTime();
+            long stima = noto ? ora.framePosition + (long) ((adesso - ora.nanoTime) * (velocita * hertz / 1e9)) : -1;
+            usciti = orologio.leggi(testina, stima, ora.nanoTime, adesso, hertz);
         } catch (Throwable ignored) { }
         return usciti;
     }
@@ -75,6 +76,7 @@ final class UscitaAudio implements Uscita {
     @Override
     public void taglia() {
         usciti = 0;
+        orologio = new Orologio();
         if (t == null || !suona) return;
         suona = false;
         try { t.pause(); t.flush(); } catch (Throwable ignored) { }

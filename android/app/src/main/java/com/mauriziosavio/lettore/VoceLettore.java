@@ -10,14 +10,14 @@ import java.util.concurrent.Executor;
 final class VoceLettore {
 
     /** Quello che serve dal telefono. */
-    interface Casa {
+    interface Casa extends VociNaturali.Scelta {
         boolean adatto();                // 64 bit e memoria abbastanza
         /** Le ultime due volte che si è aperto il modello l'app è morta: non si riprova. */
         boolean bloccata();
         void sblocca();
         long spazioLibero();
-        String scelta();                 // "" = mai scelta
-        void scegli(String nome);        // "" = torna quella di sistema
+        void ferma() throws Exception;   // aspetta che lettura e anteprima abbiano lasciato la voce
+        void senzaModello(Runnable via) throws Exception;
         void riapplica();                // il modello adesso c'è: chi l'aveva scelto lo usi
         boolean naturaleInstallata();    // c'è già una voce naturale di Google
         /** Legge una frase di prova e prende le misure. false = funziona, ma troppo piano. */
@@ -31,11 +31,12 @@ final class VoceLettore {
     private final Casa casa;
     private final Executor fili;
     private VociNaturali.Riga inCorso;   // null = nessuno scaricamento
+    private volatile boolean rimozione;
     private volatile String guasto = "";
 
     VoceLettore(Magazzino m, Casa c, Executor fili) { magazzino = m; casa = c; this.fili = fili; }
 
-    boolean installata() { return magazzino.installato() && !casa.bloccata(); }
+    boolean installata() { return !rimozione && magazzino.installato() && !casa.bloccata(); }
 
     String guasto() { return guasto; }
 
@@ -53,10 +54,11 @@ final class VoceLettore {
 
     /** Comincia, o continua da dove si era rimasti; due tocchi valgono uno. L'ultima notizia
      *  dice sempre com'è finita. */
-    void scarica() {
+    boolean scarica() {
         synchronized (this) {
-            if (inCorso != null) return;
-            if (!casa.adatto()) { casa.notizia(riga(VociNaturali.NO, "telefono", 0)); return; }
+            if (rimozione || inCorso != null) return false;
+            if (!casa.adatto()) { casa.notizia(riga(VociNaturali.NO, "telefono", 0)); return false; }
+            if (casa.bloccata()) { casa.notizia(riga(VociNaturali.NO, "guasta", 0)); return false; }
             inCorso = riga(VociNaturali.INSCARICAMENTO, "", magazzino.scaricati());
         }
         casa.notizia(inCorso());
@@ -75,6 +77,7 @@ final class VoceLettore {
             synchronized (this) { inCorso = null; }
             casa.notizia(fine);
         });
+        return true;
     }
 
     private synchronized VociNaturali.Riga inCorso() { return inCorso; }
@@ -85,7 +88,7 @@ final class VoceLettore {
     }
 
     private VociNaturali.Riga porta() throws Exception {
-        magazzino.scarica(casa.spazioLibero(), new Magazzino.Avanzamento() {
+        magazzino.scarica(casa::spazioLibero, new Magazzino.Avanzamento() {
             int prima = -1;
             @Override public void passo(long n, long totali) {
                 int perc = (int) Math.max(0, Math.min(100, n * 100 / Math.max(1, totali)));
@@ -97,40 +100,56 @@ final class VoceLettore {
                 annuncia(new VociNaturali.Riga(ID, VociNaturali.INSCARICAMENTO, "preparo", 100, magazzino.scaricati(), false));
             }
         });
-        casa.sblocca();
         boolean svelta;
         try {
             svelta = casa.collauda();
         } catch (Throwable t) { // scaricata bene, ma qui non parla: inutile tenerla
             guasto = String.valueOf(t);
-            magazzino.elimina();
+            if (!rimuovi()) return riga(VociNaturali.NO, "guasta", 0);
             return riga(VociNaturali.SCARICABILE, "guasta", 0);
         }
         String scelta = casa.scelta();
         if (VociLettore.numero(scelta) >= 0) {
             casa.riapplica();
-        } else if (scelta.isEmpty() && svelta && !casa.naturaleInstallata()) {
-            casa.scegli(VociLettore.nome(0));
+        } else if (scelta.isEmpty() && svelta && !casa.naturaleInstallata()
+                && casa.scegliSeLibera(VociLettore.nome(0))) {
             return new VociNaturali.Riga(ID, VociNaturali.PRONTA, "", 100, 0, true);
         }
         return new VociNaturali.Riga(ID, VociNaturali.PRONTA, svelta ? "" : "lenta", 100, 0, false);
     }
 
     /** Quello che è già arrivato resta: si riprenderà da lì. */
-    void annulla() {
-        synchronized (this) { if (inCorso == null || inCorso.motivo.equals("preparo")) return; }
+    synchronized boolean annulla() {
+        if (inCorso == null || inCorso.motivo.equals("preparo")) return false;
         magazzino.annulla();
+        return true;
     }
 
-    /** Toglie la voce dal telefono (o lo scaricamento a metà). Chi la usava torna a quella di
-     *  sistema, senza perdere il segno. false = c'è uno scaricamento in corso. */
-    boolean elimina() {
-        synchronized (this) {
-            if (inCorso != null) return false;
-            if (VociLettore.numero(casa.scelta()) >= 0) casa.scegli("");
-            magazzino.elimina();
-            casa.sblocca();
-        }
+    /** Dal filo di lavoro. Si chiude prima l'ingresso anche alle nuove anteprime.
+     *  Mai tenere il monitor mentre si aspetta il thread principale o la sintesi. */
+    private synchronized boolean riserva() {
+        if (rimozione || inCorso != null) return false;
+        rimozione = true;
         return true;
+    }
+
+    boolean elimina() { return riserva() && rimuovi(); }
+
+    private boolean rimuovi() {
+        rimozione = true; // anche dopo un collaudo fallito, con inCorso ancora occupato
+        try {
+            synchronized (casa.lucchettoScelta()) {
+                if (VociLettore.numero(casa.scelta()) >= 0) casa.scegli("");
+            }
+            casa.ferma();
+            casa.senzaModello(() -> {
+                magazzino.elimina();
+                casa.sblocca();
+            });
+            return !magazzino.installato() && magazzino.scaricati() == 0;
+        } catch (Throwable t) {
+            guasto = String.valueOf(t);
+            return false;
+        } finally { rimozione = false; }
     }
 }

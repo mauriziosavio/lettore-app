@@ -213,8 +213,7 @@ public class MotoreNeuraleTest extends BancoNeurale {
         motore.parla(t, "a", true);
         finche("pezzi", () -> modello.chiesti.size() >= 2);
         assertEquals("Quando la nonna apriva la credenza,", modello.chiesti.get(0));
-        ascolta(t.length() * 70 + 2500);
-        assertTrue(ha("fine:a"));
+        ascoltaFino("fine:a");
         List<Integer> dove = new ArrayList<>();
         for (String e : eventi) if (e.startsWith("parola:a:")) dove.add(Integer.parseInt(e.substring(9)));
         List<Integer> vere = new ArrayList<>();
@@ -305,9 +304,93 @@ public class MotoreNeuraleTest extends BancoNeurale {
         eventi.clear();
         motore.parla(A, "ultima", true);
         finche("scritta", () -> uscita() != null && uscita().scritti >= HZ);
-        ascolta(A.length() * 70 + 1000);
+        ascoltaFino("fine:ultima");
         assertTrue(eventi.toString(), ha("inizio:ultima"));
         assertTrue(ha("fine:ultima"));
         assertFalse(eventi.toString().contains("errore"));
+    }
+
+    @Test public void saltoConUnBucoPrimaDiMezzoMinutoInMemoria() {
+        pronto();
+        motore.parla(A, "memoria", true);
+        finche("già in memoria", () -> uscita() != null && uscita().scritti >= HZ);
+        CountDownLatch inCorso = new CountDownLatch(1);
+        modello.blocchi.put(B, inCorso);
+        motore.parla(B, "prima", true);
+        finche("prima del salto", () -> modello.chiesti.contains(B));
+        motore.parla("Manca.", "buco", true);
+        for (int i = 0; i < 12; i++) motore.parla(A, "dietro" + i, false);
+        inCorso.countDown();
+        finche("riempito il buco", () -> modello.chiesti.contains("Manca."));
+        finche("scritto", () -> uscita().scritti >= HZ);
+        ascoltaFino("fine:buco");
+        assertEquals(1, Collections.frequency(modello.chiesti, A));
+    }
+
+    @Test public void uscitaPersaDopoLaScritturaPrimaDellaFine() {
+        pronto();
+        motore.parla("No.", "corta", true);
+        finche("in pancia", () -> uscita() != null && uscita().scritti >= HZ);
+        uscita().morto = true;
+        motore.silenzio(500, "pausa"); // la prossima scrittura scopre il guasto
+        finche("anche l'ultimo", () -> ha("errore:pausa:-3"));
+        assertEquals(List.of("pronto:true", "errore:corta:-3", "errore:pausa:-3"), eventi);
+    }
+
+    @Test public void secondoFiloSenzaMemoria_ritiraIlPrimoERispondeDiNo() {
+        motore = new MotoreNeurale(modello, Altoparlante::new, principale::add, r -> {
+            Thread t = fili.isEmpty() ? new Thread(r) : new Thread(r) {
+                @Override public synchronized void start() { throw new OutOfMemoryError("start"); }
+            };
+            t.setDaemon(true);
+            fili.add(t);
+            return t;
+        }, andatura, () -> 0, 4);
+        registra();
+        motore.prepara();
+        finche("avvio rifiutato", () -> ha("pronto:false") && !fili.get(0).isAlive());
+        assertFalse(motore.creato());
+        assertFalse(motore.parla(A, "a", true));
+        assertEquals(0, modello.carichi);
+    }
+
+    @Test public void unSoloGiroPerInizioEFine_conservaLaDurataAccelerata() {
+        ora = () -> 10_000;
+        pronto();
+        motore.velocita(2f);
+        motore.parla("No.", "corta", true);
+        finche("in pancia", () -> uscita() != null && uscita().scritti >= HZ);
+        uscita().suona(HZ / 2);
+        finche("fine", () -> ha("fine:corta"));
+        assertEquals(9500, (long) tempi.get("inizio:corta"));
+        assertEquals((210 + 115) / 2.0, tempi.get("fine:corta") - tempi.get("inizio:corta"), 1);
+    }
+
+    @Test public void cambioBluetooth_unaTestinaAvantiNonBruciaISegni() {
+        Uscita.Orologio o = new Uscita.Orologio();
+        assertEquals(800, o.leggi(2000, 800, 1, 1, HZ));
+        assertEquals(800, o.leggi(2500, -1, 0, 2, HZ));
+        assertEquals(800, o.leggi(2600, 950, 3, 3, HZ));
+        assertEquals(800, o.leggi(2700, 960, 3, 4, HZ)); // stesso timestamp
+        assertEquals(1000, o.leggi(2800, 1000, 5, 5, HZ));
+        assertEquals(1000, o.leggi(3000, -1, 0, 6, HZ));
+        assertEquals(1700, o.leggi(3500, -1, 0, 1_000_000_006L, HZ));
+        assertEquals(3500, o.leggi(3500, -1, 0, 2_000_000_006L, HZ));
+        assertEquals(300, new Uscita.Orologio().leggi(300, -1, 0, 0, HZ));
+    }
+
+    @Test public void andaturaMisuraIlPcmCheEsceEUsaIlCollaudoSubito() {
+        long[] misurati = {0};
+        andatura = new Andatura(Andatura.PASSI) {
+            @Override synchronized void misura(long ms, long audio) { misurati[0] = audio; }
+        };
+        motore = nuovo();
+        andatura.collaudo(0.7f);
+        motore.prepara();
+        motore.velocita(2f);
+        motore.parla(A, "a", true);
+        finche("scritto", () -> uscita() != null && uscita().scritti >= HZ);
+        assertEquals(Andatura.PASSI_MINIMI, (int) modello.passi.get(0));
+        assertEquals((A.length() * 70 + 115) / 2.0, misurati[0], 5);
     }
 }

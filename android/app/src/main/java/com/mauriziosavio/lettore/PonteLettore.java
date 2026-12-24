@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.os.Build;
 import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.os.Process;
 import android.os.StatFs;
@@ -15,15 +16,17 @@ import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 
 import java.io.File;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Il telefono visto dalla voce del Lettore: dove sta il modello, se il telefono è adatto,
  * temperatura, eventi al JS, e i motori già montati. Vive quanto il processo, come
  * {@link PonteVoci}: uno scaricamento non si perde se Android ricrea l'Activity.
  */
-final class PonteLettore implements VoceLettore.Casa, SintesiSherpa.Casa {
+final class PonteLettore implements VoceLettore.Casa, Sintesi.Casa {
     private static final long MEMORIA_MINIMA = 2_800_000_000L; // i telefoni "da 3 GB" ne dichiarano un po' meno
     private static final String PROVA =
         "La pioggia aveva smesso di cadere da poco, ma l'aria sapeva ancora di terra bagnata.";
@@ -43,6 +46,7 @@ final class PonteLettore implements VoceLettore.Casa, SintesiSherpa.Casa {
         t.setDaemon(true);
         return t;
     });
+    private final Sintesi.Crash crash;
     private final Magazzino magazzino;
     private final VoceLettore voce;
     private final Andatura andatura;
@@ -51,6 +55,8 @@ final class PonteLettore implements VoceLettore.Casa, SintesiSherpa.Casa {
     private PonteLettore(Context c) {
         contesto = c;
         memo = c.getSharedPreferences("voce_lettore", Context.MODE_PRIVATE);
+        crash = new Sintesi.Crash(memo.getInt("aperture", 0),
+            n -> memo.edit().putInt("aperture", n).commit());
         magazzino = new Magazzino(new File(c.getNoBackupFilesDir(), "voce-lettore"), VociLettore.SUPERTONIC);
         voce = new VoceLettore(magazzino, this, fili);
         andatura = new Andatura(memo.getInt("passi", Andatura.PASSI));
@@ -59,7 +65,8 @@ final class PonteLettore implements VoceLettore.Casa, SintesiSherpa.Casa {
     /** Il numero della voce del Lettore scelta e utilizzabile; -1 = si legge con quella di sistema. */
     int vocePerLeggere() {
         int n = VociLettore.numero(scelta());
-        return n >= 0 && voce.installata() ? n : -1;
+        if (n < 0) return -1;
+        return voce.installata() ? n : MotoreDoppio.RISERVA;
     }
 
     /** Un motore nuovo: il modello sotto è lo stesso per tutti. */
@@ -123,8 +130,9 @@ final class PonteLettore implements VoceLettore.Casa, SintesiSherpa.Casa {
         });
     }
 
-    void scarica() { voce.scarica(); }
-    void annulla() { voce.annulla(); }
+    boolean scarica() { return voce.scarica(); }
+    boolean annulla() { return voce.annulla(); }
+    boolean disponibile() { return voce.installata(); }
 
     void elimina(PonteVoci.Risposta r) {
         fili.execute(() -> {
@@ -205,8 +213,28 @@ final class PonteLettore implements VoceLettore.Casa, SintesiSherpa.Casa {
         LetturaServicePlugin.emitVoce(o);
     }
 
-    @Override public boolean bloccata() { return memo.getInt("aperture", 0) >= 2; }
-    @Override public void sblocca() { memo.edit().putInt("aperture", 0).commit(); }
+    @Override public boolean bloccata() { return crash.bloccata() || SintesiSherpa.MEMORIA.bloccata(); }
+    @Override public void sblocca() { crash.uscito(true); }
+
+    @Override public void ferma() throws Exception {
+        /* impostaVoce ha solo accodato il cambio. Aspettiamo che passi, anche se
+           il servizio è appena nato, senza far aspettare il thread principale. */
+        Handler main = new Handler(Looper.getMainLooper());
+        CountDownLatch fatto = new CountDownLatch(1);
+        main.post(() -> {
+            AssaggioLettore.fermaTutti();
+            if (VociLettore.numero(ReadingService.voceInUso()) >= 0) ReadingService.riapplicaVoce();
+            main.post(fatto::countDown);
+        });
+        if (!fatto.await(15, TimeUnit.SECONDS) || VociLettore.numero(ReadingService.voceInUso()) >= 0)
+            throw new IllegalStateException("voce ancora in uso");
+    }
+
+    @Override public void senzaModello(Runnable via) throws Exception {
+        SintesiSherpa.MEMORIA.elimina(via);
+    }
+
+    @Override public Object lucchettoScelta() { return ReadingService.class; }
     @Override public String scelta() { return MotoreSistema.scelta(contesto); }
     @Override public void scegli(String nome) { ReadingService.impostaVoce(contesto, nome); }
     @Override public void riapplica() { ReadingService.riapplicaVoce(); }
@@ -236,21 +264,21 @@ final class PonteLettore implements VoceLettore.Casa, SintesiSherpa.Casa {
             float q = s.prova(4, PROVA, voce0, Andatura.PASSI);
             if (q < r * 0.8f) { r = q; scelti = 4; }
         }
-        int passi = r > Andatura.FATICA ? Andatura.PASSI_MINIMI : Andatura.PASSI;
+        int passi = andatura.collaudo(r);
         memo.edit().putInt("fili", scelti).putInt("passi", passi).putFloat("rapporto", r).apply();
         return r * passi / Andatura.PASSI < 0.85f;
     }
 
-    /* ---- SintesiSherpa.Casa ---- */
+    /* ---- Sintesi.Casa ---- */
 
     @Override
     public File cartella() {
-        if (!magazzino.installato()) throw new IllegalStateException("modello assente");
-        if (bloccata()) throw new IllegalStateException("modello bloccato");
+        if (!voce.installata() || !magazzino.verificato(crash.verifica()))
+            throw new IllegalStateException("modello assente, alterato o bloccato");
         return magazzino.cartella();
     }
 
     @Override public int fili() { return memo.getInt("fili", 2); }
-    @Override public void entro() { memo.edit().putInt("aperture", memo.getInt("aperture", 0) + 1).commit(); }
-    @Override public void uscito() { memo.edit().putInt("aperture", 0).apply(); }
+    @Override public void entro() { crash.entro(); }
+    @Override public void uscito(boolean parlato) { crash.uscito(parlato); }
 }

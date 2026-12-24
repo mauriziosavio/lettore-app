@@ -57,14 +57,14 @@ abstract class BancoNeurale {
 
     /** Un secondo di pancia; suona solo con avanza(). */
     static final class Altoparlante implements Uscita {
-        long scritti = 0, usciti = 0;
+        volatile long scritti = 0, usciti = 0;
         float velocita = 1f;
         @Override public synchronized void velocita(float r) {
             if (scritti != usciti) throw new AssertionError("velocità cambiata a metà");
             velocita = r;
         }
         int tagli = 0, guardate = 0;
-        boolean chiuso = false, morto = false, scoppia = false, nonApre = false;
+        volatile boolean chiuso = false, morto = false, scoppia = false, nonApre = false;
         final ArrayList<Short> sentito = new ArrayList<>(), dentro = new ArrayList<>();
         @Override public boolean apri(int h) { return !nonApre; }
         @Override public int soglia() { return HZ; }
@@ -97,6 +97,7 @@ abstract class BancoNeurale {
     final ConcurrentLinkedQueue<Runnable> principale = new ConcurrentLinkedQueue<>();
     final List<Thread> fili = Collections.synchronizedList(new ArrayList<>());
     final List<String> eventi = new ArrayList<>();
+    final Map<String, Long> tempi = new java.util.HashMap<>();
     final List<Altoparlante> uscite = Collections.synchronizedList(new ArrayList<>());
     volatile boolean uscitaRotta = false;
     volatile java.util.function.LongSupplier ora = () -> 0;
@@ -108,17 +109,25 @@ abstract class BancoNeurale {
         modello = new Modello();
         andatura = new Andatura(Andatura.PASSI);
         motore = nuovo();
+        registra();
+    }
+
+    void registra() {
         motore.ascolta(new MotoreVoce.Ascolto() {
             @Override public void suPronto(boolean ok) { eventi.add("pronto:" + ok); }
             @Override public void suInizio(String id) { eventi.add("inizio:" + id); }
+            @Override public void suInizio(String id, long quando) { tempi.put("inizio:" + id, quando); suInizio(id); }
+            @Override public void suFine(String id, long quando) { tempi.put("fine:" + id, quando); suFine(id); }
             @Override public void suParola(String id, int da) { eventi.add("parola:" + id + ":" + da); }
             @Override public void suFine(String id) { eventi.add("fine:" + id); }
             @Override public void suErrore(String id, int codice) { eventi.add("errore:" + id + ":" + codice); }
         });
     }
 
-    MotoreNeurale nuovo() {
-        MotoreNeurale m = new MotoreNeurale(modello, () -> {
+    MotoreNeurale nuovo() { return nuovo(modello); }
+
+    MotoreNeurale nuovo(Sintesi sintesi) {
+        MotoreNeurale m = new MotoreNeurale(sintesi, () -> {
             Altoparlante a = new Altoparlante();
             a.nonApre = uscitaRotta;
             uscite.add(a);

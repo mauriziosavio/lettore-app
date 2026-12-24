@@ -42,14 +42,28 @@ final class VociNaturali {
         Quadro(String motivo, List<Riga> righe) { this.motivo = motivo; this.righe = righe; }
     }
 
+    /** Un unico lucchetto per i due scaricamenti e la scelta manuale. Le domande
+     *  lente al motore restano fuori: si ricontrolla solo al momento di salvare. */
+    interface Scelta {
+        String scelta();
+        void scegli(String nome);
+        default Object lucchettoScelta() { return this; }
+
+        default boolean scegliSeLibera(String nome) {
+            synchronized (lucchettoScelta()) {
+                if (!scelta().isEmpty()) return false;
+                scegli(nome);
+                return nome.equals(scelta());
+            }
+        }
+    }
+
     /** Quello che serve dal telefono. */
-    interface Casa {
+    interface Casa extends Scelta {
         /** Le voci del motore, chieste a un'istanza NUOVA; aspetta. Vuoto = non risponde. */
         List<Voci.Voce> motore();
         /** Il motore vocale predefinito del telefono è quello di Google. */
         boolean motoreGoogle();
-        String scelta();             // "" = mai scelta
-        void scegli(String nome);
         long spazioLibero();
         void notizia(Riga r);
         long adesso();
@@ -260,10 +274,7 @@ final class VociNaturali {
         for (long attesa : COMPARSA) {
             dormi(s, attesa);
             if (!installata(s.id, casa.motore())) continue;
-            boolean scelta = false;
-            synchronized (this) {
-                if (casa.scelta().isEmpty()) { casa.scegli(s.id); scelta = true; }
-            }
+            boolean scelta = casa.scegliSeLibera(s.id);
             return new Riga(s.id, PRONTA, "", 100, s.ultima.scaricati, scelta);
         }
         return new Riga(s.id, NO, invisibile());

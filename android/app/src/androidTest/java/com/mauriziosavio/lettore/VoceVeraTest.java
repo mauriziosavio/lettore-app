@@ -154,7 +154,7 @@ public class VoceVeraTest {
         Log.i(T, "a 1x " + normale + " ms, a 1,5x " + svelta + " ms");
         assertEquals(1.5, (double) normale / svelta, 0.25);
         main.post(m::chiudi);
-        SystemClock.sleep(500);
+        aspetta("rilascio del modello", 30_000, () -> aperture() == 0);
     }
 
     /** La rete di Android vera: rinvio di GitHub, annulla a metà, ripresa. Il file è quello di
@@ -174,6 +174,7 @@ public class VoceVeraTest {
         long aMeta = m.scaricati();
         Log.i(T, "annullato a " + aMeta);
         assertTrue(aMeta > 4_000_000 && aMeta < 42_000_000);
+        boolean riprendibile = new File(radice, "x.ripresa").isFile();
         long[] primo = {-1};
         String[] sha = {""};
         try {
@@ -190,10 +191,14 @@ public class VoceVeraTest {
             });
             throw new AssertionError("non è una voce");
         } catch (Magazzino.Guasto g) { assertEquals("scaricamento", g.motivo); }
-        assertEquals("riprende da dove era", aMeta, primo[0]);
+        assertEquals("riprende solo se c'è un ETag forte", riprendibile ? aMeta : 0, primo[0]);
         assertEquals("a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087", sha[0]);
         assertEquals(0, m.scaricati());
         m.elimina();
+    }
+
+    private int aperture() {
+        return c.getSharedPreferences("voce_lettore", Context.MODE_PRIVATE).getInt("aperture", 0);
     }
 
     @Test public void b_collaudoEMisure() throws Exception {
@@ -201,6 +206,14 @@ public class VoceVeraTest {
         boolean svelta = PonteLettore.di(c).collauda();
         Log.i(T, "collaudo: svelta=" + svelta + " " + PonteLettore.di(c).dettagli());
         assertFalse(PonteLettore.di(c).bloccata());
+        SintesiSherpa libro = new SintesiSherpa(PonteLettore.di(c));
+        try {
+            libro.carica();
+            assertEquals("il costruttore non assolve la generazione", 1, aperture());
+            libro.genera("Una prima frase.", 4, Andatura.PASSI);
+            assertEquals("protetta anche la seconda", 1, aperture());
+        } finally { libro.libera(); }
+        assertEquals("il collaudo non resta tra gli utenti", 0, aperture());
     }
 
     private static List<String> libro() {
@@ -244,8 +257,11 @@ public class VoceVeraTest {
         leggi(ferma);
         aspetta("riprende", 60_000, () -> pos()[0] > ferma && pos()[1] == 1);
         /* togliere la voce mentre legge: continua quella di sistema */
-        PonteLettore.di(c).elimina(o -> { });
-        aspetta("voce di sistema", 60_000, () -> VociLettore.numero(ReadingService.voceInUso()) < 0);
+        java.util.concurrent.atomic.AtomicBoolean eliminata = new java.util.concurrent.atomic.AtomicBoolean();
+        PonteLettore.di(c).elimina(o -> eliminata.set(o.optBoolean("ok")));
+        /* Il passaggio alla voce di sistema precede la cancellazione sul filo di lavoro. */
+        aspetta("cancellata", 60_000, eliminata::get);
+        assertTrue(VociLettore.numero(ReadingService.voceInUso()) < 0);
         int qui = pos()[0];
         assertFalse(magazzino.installato());
         aspetta("e va avanti", 120_000, () -> pos()[0] > qui + 1 && pos()[1] == 1);

@@ -57,7 +57,10 @@ public class VociNaturaliTest {
         }
         @Override public boolean motoreGoogle() { return google; }
         @Override public String scelta() { return scelta; }
-        @Override public void scegli(String n) { scelta = n; }
+        @Override public void scegli(String n) {
+            assertTrue("anche Google salva sotto il lucchetto comune", Thread.holdsLock(lucchettoScelta()));
+            scelta = n;
+        }
         @Override public long spazioLibero() { return libero; }
         @Override public synchronized void notizia(VociNaturali.Riga r) {
             notizie.add(r);

@@ -12,10 +12,12 @@ import java.util.function.IntSupplier;
  * Chi è a riposo non ha un ascoltatore: le sue notizie in ritardo si perdono, come devono.
  */
 final class MotoreDoppio implements MotoreVoce {
+    static final int RISERVA = -2; // Lettore scelto ma già escluso (es. dopo due crash)
     private final MotoreVoce sistema, neurale;
     private final IntSupplier scelta;    // voce del Lettore da usare; meno di 0 = quella di sistema
     private final IntConsumer cambia;    // dice al motore neurale quale voce
     private Ascolto ascolto;
+    private boolean ripiegata;
     private volatile boolean usaNeurale = false;
 
     MotoreDoppio(MotoreVoce sistema, MotoreVoce neurale, IntSupplier scelta, IntConsumer cambia) {
@@ -33,6 +35,7 @@ final class MotoreDoppio implements MotoreVoce {
 
     private void decidi() {
         int v = scelta.getAsInt();
+        ripiegata = v == RISERVA;
         if (v >= 0) cambia.accept(v);
         passaA(v >= 0);
     }
@@ -57,6 +60,7 @@ final class MotoreDoppio implements MotoreVoce {
     @Override
     public boolean ripiega() {
         if (!usaNeurale) return sistema.ripiega();
+        ripiegata = true;
         passaA(false);
         sistema.applicaVoce();
         return true;                     // se nemmeno lei va, la Regia se ne accorge da sola
@@ -65,7 +69,13 @@ final class MotoreDoppio implements MotoreVoce {
     @Override public void prepara() { attivo().prepara(); }
     @Override public boolean pronto() { return attivo().pronto(); }
     @Override public boolean creato() { return attivo().creato(); }
-    @Override public void velocita(float r) { attivo().velocita(r); }
+    @Override public void velocita(float r) {
+        attivo().velocita(r);
+        /* Solo adesso il TTS è legato e ha riprovato la scelta mancante. Prima
+           di tagliare il primo brano, preferiamo la classica italiana offline.
+           Se è già classica, ripiega() la escluderebbe senza motivo. */
+        if (ripiegata && sistema.delicata()) sistema.ripiega();
+    }
     @Override public boolean parla(String testo, String id, boolean svuota) { return attivo().parla(testo, id, svuota); }
     @Override public int limite() { return attivo().limite(); }
     @Override public int anticipo() { return attivo().anticipo(); }

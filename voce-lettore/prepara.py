@@ -5,6 +5,7 @@
 
 L'archivio ufficiale si scarica da
 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/ (128.774.318 byte).
+Con --verifica-zip anche l'impronta dello zip deve coincidere con quella di pubblicazione.
 Stesso archivio, stesso zip byte per byte (a parita' di versione di zlib). L'app non si fida
 dello zip ma dell'impronta di ogni file dentro (VociLettore.java): qui se ne controllano le
 stesse, lette da quel file, cosi' un pacchetto che l'app rifiuterebbe non nasce nemmeno.
@@ -21,7 +22,9 @@ import re
 import sys
 import tarfile
 import zipfile
+import zlib
 
+ZIP_ATTESO = "da4e5d59a2b4336e6b85f94c153ea2baf60262dadee3aa653686fa8dbb59e728"
 SORGENTE = "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427"
 QUI = pathlib.Path(__file__).resolve().parent
 JAVA = QUI.parent / "android/app/src/main/java/com/mauriziosavio/lettore/VociLettore.java"
@@ -31,10 +34,30 @@ def sha(dati):
     return hashlib.sha256(dati).hexdigest()
 
 
+def verifica(uscita, attesi, verifica_zip):
+    # Anche con una zlib diversa, ogni singolo file deve essere identico.
+    with zipfile.ZipFile(uscita) as z:
+        if sorted(z.namelist()) != sorted(attesi):
+            sys.exit("Elenco dei file nello ZIP diverso da VociLettore.java")
+        for nome, (peso, impronta) in attesi.items():
+            if z.getinfo(nome).file_size != peso or sha(z.read(nome)) != impronta:
+                sys.exit("Impronta errata nello ZIP per " + nome)
+    impronta = sha(uscita.read_bytes())
+    if verifica_zip and impronta != ZIP_ATTESO:
+        sys.exit(f"SHA-256 dello ZIP {impronta}, atteso {ZIP_ATTESO}. "
+                 f"I file interni sono identici. Verificare la versione di zlib "
+                 f"({zlib.ZLIB_RUNTIME_VERSION}): una versione diversa può cambiare la compressione.")
+    return impronta
+
+
 def main():
-    if len(sys.argv) != 3:
+    argomenti = sys.argv[1:]
+    verifica_zip = argomenti[:1] == ["--verifica-zip"]
+    if verifica_zip:
+        argomenti = argomenti[1:]
+    if len(argomenti) != 2:
         sys.exit(__doc__)
-    archivio, uscita = map(pathlib.Path, sys.argv[1:])
+    archivio, uscita = map(pathlib.Path, argomenti)
     if sha(archivio.read_bytes()) != SORGENTE:
         sys.exit("L'archivio non e' quello ufficiale: impronta diversa.")
     attesi = {n: (int(p.replace("_", "")), s) for n, p, s in
@@ -63,9 +86,9 @@ def main():
             info.external_attr = 0o644 << 16
             info.create_system = 3
             z.writestr(info, file[nome], compresslevel=9)
-    dati = uscita.read_bytes()
-    pathlib.Path(str(uscita) + ".sha256").write_text(f"{sha(dati)}  {uscita.name}\n")
-    print(f"{uscita}: {len(dati)} byte, SHA-256 {sha(dati)}")
+    impronta = verifica(uscita, attesi, verifica_zip)
+    pathlib.Path(str(uscita) + ".sha256").write_text(f"{impronta}  {uscita.name}\n")
+    print(f"{uscita}: {uscita.stat().st_size} byte, SHA-256 {impronta}, zlib {zlib.ZLIB_RUNTIME_VERSION}")
 
 
 if __name__ == "__main__":

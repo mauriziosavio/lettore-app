@@ -121,6 +121,7 @@ final class PonteVoci implements VociNaturali.Casa {
     }
 
     @Override public boolean motoreGoogle() { return GOOGLE.equals(motorePredefinito); }
+    @Override public Object lucchettoScelta() { return ReadingService.class; }
     @Override public String scelta() { return MotoreSistema.scelta(contesto); }
     @Override public void scegli(String nome) { ReadingService.impostaVoce(contesto, nome); }
 

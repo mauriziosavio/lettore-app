@@ -28,6 +28,9 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Prove sui controlli di pubblicazione
+        run: python3 -I voce-lettore/test_filiera.py --gradle
+
       - name: Dipendenze
         run: npm ci
 
@@ -78,7 +81,7 @@ jobs:
   # La voce del Lettore vera (libreria nativa, modello, AudioTrack) e il servizio di lettura, su un
   # Android vero. L'emulatore non dice niente su velocità, calore e batteria di un telefono.
   emulatore:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       MODELLO: sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2
@@ -109,7 +112,7 @@ jobs:
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$MODELLO"
 
       - name: Prepara il pacchetto come farebbe il proprietario
-        run: python3 -I voce-lettore/prepara.py "modello/$MODELLO" voce-lettore.zip
+        run: /usr/bin/python3.12 -I voce-lettore/prepara.py --verifica-zip "modello/$MODELLO" voce-lettore.zip
 
       - name: Compila
         run: |
