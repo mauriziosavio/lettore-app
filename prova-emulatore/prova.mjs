@@ -35,7 +35,8 @@ await dorme(3000);
 for (const r of sh("content query --uri content://media/external/file --projection _id:_display_name").split("\n")) { const m = /_id=(\d+), _display_name=(.*)$/.exec(r.trim()); if (m) id[m[2]] = "content://media/external/file/" + m[1]; }
 console.log(id);
 const apri = (nome, tipo) => sh(`am start -W -a android.intent.action.VIEW -t ${tipo} -d ${id[nome]} --grant-read-uri-permission -p ${PK}`);
-const condividi = (nome, tipo) => sh(`am start -W -a android.intent.action.SEND -t ${tipo} --eu android.intent.extra.STREAM ${id[nome]} --grant-read-uri-permission -n ${PK}/.MainActivity`);
+/* -d: «am» dà il permesso di lettura solo per l'indirizzo principale; le app vere, da Android 4.1, anche per EXTRA_STREAM */
+const condividi = (nome, tipo) => sh(`am start -W -a android.intent.action.SEND -t ${tipo} -d ${id[nome]} --eu android.intent.extra.STREAM ${id[nome]} --grant-read-uri-permission -n ${PK}/.MainActivity`);
 const chi = (tipo, uri) => sh(`cmd package query-activities --brief -a android.intent.action.VIEW -c android.intent.category.DEFAULT -t ${tipo} -d ${uri}`).includes(PK);
 
 await prova("filtri: chi propone il Lettore", async () => {
