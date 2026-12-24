@@ -22,7 +22,6 @@ import androidx.core.content.IntentCompat;
 import com.getcapacitor.JSObject;
 
 import java.io.Closeable;
-import java.io.EOFException;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileNotFoundException;
@@ -198,10 +197,8 @@ final class ApriCon {
             a.tipo = mime != null ? mime : "";
             a.nome = NomeFile.completo(nome, mime, a.file);
             return "";
-        } catch (NomeFile.TroppoGrande e) {
-            return "grande";
-        } catch (EOFException e) {
-            return "lettura";
+        } catch (NomeFile.TroppoGrande | NomeFile.Incompleto e) {
+            return NomeFile.motivo(e);
         } catch (ErrnoException e) {
             return e.errno == OsConstants.ENOENT ? "sparito" : "permesso";
         } catch (SecurityException e) {
