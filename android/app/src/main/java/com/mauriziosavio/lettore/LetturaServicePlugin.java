@@ -22,9 +22,11 @@ import java.util.List;
 
 /**
  * Ponte JS ⇄ motore di lettura nativo.
- * JS → nativo: play(coda completa), riprendi, pause, salta, getPos, stop, timer, voci, setVoce.
+ * JS → nativo: play(coda completa), riprendi, pause, salta, getPos, stop, timer, voci, setVoce,
+ * vociNaturali, scaricaVoce, annullaScaricamento, dettagliVoci.
  * Nativo → JS: evento "mediaAction" {azione: pos|stato|fine|parola|voceko|errore, i, playing, chiave}
- * e {azione: "anteprima", stato: "fine"|"errore", nome} quando finisce l'assaggio di una voce.
+ * e {azione: "anteprima", stato: "fine"|"errore", nome} quando finisce l'assaggio di una voce;
+ * {azione: "scaricamento", id, stato, …} per le voci da scaricare (vedi vociNaturali).
  */
 @CapacitorPlugin(name = "LetturaService")
 public class LetturaServicePlugin extends Plugin {
@@ -399,8 +401,49 @@ public class LetturaServicePlugin extends Plugin {
         });
     }
 
+    /** Le voci generative di Google: {stato:"ok"|"nondisponibile", motivo, atteso, voci:[{id, nome,
+     *  etichetta, stato:"pronta"|"scaricabile"|"inscaricamento"|"no", motivo, percento, scaricati}]}.
+     *  I motivi: "android" | "telefono" | "lingua" | "aggiorna" (l'app di Google) | "riprova", e per
+     *  una voce anche "ritirata" | "nonvisibile" | "altromotore" (scaricata, ma il motore che legge
+     *  non la elenca). atteso = Google dice che questo telefono le ha. */
+    @PluginMethod
+    public void vociNaturali(PluginCall call) {
+        PonteVoci.di(getContext()).quadro(call::resolve);
+    }
+
+    /** {id}: risponde subito; il resto arriva con gli eventi {azione:"scaricamento", id, stato, motivo,
+     *  percento, scaricati, scelta}. In corso il motivo può essere "programmato" (il sistema lo farà
+     *  quando vuole), "preparo" (scaricata, si aspetta il motore) o "sistema" (annullato qui, ma Google
+     *  prosegue); fallito = stato "scaricabile" con motivo "rete" | "spazio" | "scaricamento" |
+     *  "programmato". scelta:true = non c'era una voce scelta: adesso è questa. */
+    @PluginMethod
+    public void scaricaVoce(PluginCall call) {
+        PonteVoci.di(getContext()).scarica(call.getString("id", ""));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void annullaScaricamento(PluginCall call) {
+        PonteVoci.di(getContext()).annulla(call.getString("id", ""));
+        call.resolve();
+    }
+
+    /** {copia} → {testo, copiato}: versioni e stati grezzi, per chi deve capire cosa non va. */
+    @PluginMethod
+    public void dettagliVoci(PluginCall call) {
+        PonteVoci.di(getContext()).dettagli(Boolean.TRUE.equals(call.getBoolean("copia", false)), call::resolve);
+    }
+
+    static void emitVoce(JSObject o) {
+        try {
+            LetturaServicePlugin p = instance;
+            if (p != null) p.main.post(() -> p.notifyListeners("mediaAction", o));
+        } catch (Throwable ignored) { }
+    }
+
     /** Salva e applica la voce scelta: {nome, anteprima, testo, rate}. Con anteprima la fa
-     *  sentire subito: testo (al massimo 300 caratteri) e rate sono facoltativi.
+     *  sentire subito: testo (al massimo 300 caratteri) e rate sono facoltativi. Con prova:true
+     *  la fa solo sentire: la scelta e la lettura non cambiano.
      *  {ferma:true} zittisce l'anteprima e non fa altro. */
     @PluginMethod
     public void setVoce(PluginCall call) {
@@ -410,7 +453,8 @@ public class LetturaServicePlugin extends Plugin {
             return;
         }
         String nome = call.getString("nome", "");
-        try { ReadingService.impostaVoce(getContext(), nome); } catch (Throwable ignored) { }
+        if (!Boolean.TRUE.equals(call.getBoolean("prova", false)))
+            try { ReadingService.impostaVoce(getContext(), nome); } catch (Throwable ignored) { }
         if (Boolean.TRUE.equals(call.getBoolean("anteprima", false)) && nome != null && !nome.isEmpty()) {
             String testo = call.getString("testo", "");
             testo = testo != null ? testo.trim() : "";

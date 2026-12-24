@@ -3,6 +3,7 @@ package com.mauriziosavio.lettore;
 import android.content.Context;
 import android.media.AudioAttributes;
 import android.os.Handler;
+import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
@@ -27,6 +28,9 @@ final class MotoreSistema implements MotoreVoce {
     private boolean generativa = false; // la voce in uso è una delle nuove di Google
     private String ripiego = ""; // voce di riserva in uso perché la scelta non parla
     private boolean finito = false; // servizio distrutto: non si crea più nulla
+    private boolean mancata = false; // la voce scelta non si è potuta impostare: si riprova alla prossima partenza
+    private float rate = 1f;
+    private final Marcatori marcatori = new Marcatori();
 
     MotoreSistema(Context c, Handler main) {
         this.contesto = c;
@@ -73,24 +77,36 @@ final class MotoreSistema implements MotoreVoce {
             private void porta(java.util.function.Consumer<Ascolto> notizia) {
                 main.post(() -> { if (!finito && tts == mio && ascolto != null) notizia.accept(ascolto); });
             }
-            @Override public void onStart(String id) { porta(a -> a.suInizio(id)); }
-            @Override public void onDone(String id) { porta(a -> a.suFine(id)); }
+            @Override public void onStart(String id) {
+                marcatori.inizio(id, SystemClock.elapsedRealtime());
+                porta(a -> a.suInizio(id));
+            }
+            @Override public void onDone(String id) {
+                marcatori.fine(id, SystemClock.elapsedRealtime());
+                porta(a -> a.suFine(id));
+            }
             @Override public void onError(String id) { porta(a -> a.suErrore(id, TextToSpeech.ERROR)); }
             @Override public void onError(String id, int code) { porta(a -> a.suErrore(id, code)); }
             @Override public void onRangeStart(String id, int start, int end, int frame) {
-                porta(a -> a.suParola(id, start));
+                int k = marcatori.parola(id, start, end, SystemClock.elapsedRealtime());
+                if (k >= 0) porta(a -> a.suParola(id, k));
             }
         };
     }
 
     @Override
     public void velocita(float r) {
+        rate = r;
+        /* una voce appena scaricata può non essere ancora nell'elenco di QUESTA istanza */
+        if (mancata && ripiego.isEmpty()) usaVoce();
         try { if (tts != null) tts.setSpeechRate(r); } catch (Throwable ignored) { }
     }
 
     @Override
     public boolean parla(String testo, String id, boolean svuota) {
         try {
+            if (svuota) marcatori.svuota();
+            if (generativa) marcatori.consegna(id, testo, rate);
             return tts != null && tts.speak(testo,
                 svuota ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, parametri(generativa), id) == TextToSpeech.SUCCESS;
         } catch (Throwable t) { return false; }
@@ -106,6 +122,7 @@ final class MotoreSistema implements MotoreVoce {
 
     @Override
     public void ferma() {
+        marcatori.svuota();
         try { if (tts != null) tts.stop(); } catch (Throwable ignored) { }
     }
 
@@ -136,6 +153,7 @@ final class MotoreSistema implements MotoreVoce {
     private void usaVoce() {
         inUso = "";
         generativa = false;
+        mancata = false;
         try {
             if (tts == null) return;
             int l = tts.setLanguage(Locale.ITALIAN);
@@ -143,6 +161,7 @@ final class MotoreSistema implements MotoreVoce {
             if (!ripiego.isEmpty() && imposta(ripiego)) return;
             String scelta = scelta(contesto);
             if (!scelta.isEmpty() && imposta(scelta)) return;
+            mancata = !scelta.isEmpty();
             Voci.Voce v = Voci.predefinita(elenco(tts), nomePredefinita(tts));
             if (v != null) imposta(v.nome);
         } catch (Throwable ignored) { }

@@ -103,6 +103,11 @@ final class Voci {
         return (v.daScaricare ? 3 : 0) + (v.generativa ? 0 : v.rete ? 2 : 1);
     }
 
+    /** "Donna, tono medio" per "it-it-x-star02-local". */
+    static String descrizioneDi(String nome) { return descrizione(stella(nome)); }
+
+    static boolean nomeGenerativa(String nome) { return !stella(nome).isEmpty(); }
+
     /** Dalla documentazione di Google (ML Kit GenAI Text to Speech). */
     private static String descrizione(String stella) {
         switch (stella) {
