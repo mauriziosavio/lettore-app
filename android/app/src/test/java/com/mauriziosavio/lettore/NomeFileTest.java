@@ -2,15 +2,29 @@ package com.mauriziosavio.lettore;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertArrayEquals;
 
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
+import java.io.IOException;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -31,6 +45,72 @@ public class NomeFileTest {
             for (String v : voci) { z.putNextEntry(new ZipEntry(v)); z.write(1); z.closeEntry(); }
         }
         return f;
+    }
+
+    @Test public void f11_unFornitoreBloccatoNonMetteInCodaIlProssimo() throws Exception {
+        ExecutorService fili = NomeFile.copisti("prova");
+        CountDownLatch dentro = new CountDownLatch(1), sblocca = new CountDownLatch(1);
+        try {
+            // Simula un fornitore che non sente neanche la richiesta di chiusura.
+            Future<?> primo = fili.submit(() -> { dentro.countDown(); sblocca.await(); return null; });
+            assertTrue(dentro.await(2, TimeUnit.SECONDS));
+            Future<Long> secondo = fili.submit(() -> NomeFile.copia(new ByteArrayInputStream(new byte[8]),
+                new ByteArrayOutputStream(), 10, -1, () -> false));
+            assertEquals(8, secondo.get(2, TimeUnit.SECONDS).longValue());
+            assertFalse(primo.isDone());
+            assertThrows(RejectedExecutionException.class, () -> {
+                for (int i = 0; i < 10; i++) fili.submit(() -> { sblocca.await(); return null; });
+            });
+        } finally {
+            sblocca.countDown();
+            fili.shutdownNow();
+        }
+    }
+
+    @Test public void f11_dopoLAnnullamentoNonSiRilegge() {
+        ByteArrayInputStream in = new ByteArrayInputStream(new byte[10]);
+        assertThrows(IOException.class, () -> NomeFile.copia(in, new ByteArrayOutputStream(), 10, -1, () -> true));
+        assertEquals(10, in.available());
+    }
+
+    @Test public void f12_cartellePrivateEAltriNomiDellaStessaCartella() {
+        String casa = "/mnt/expand/vol/user/10/lettore";
+        for (String p : new String[]{casa, casa + "/files/libro.json", "/data/user/10/lettore/f",
+                "/data/user_de/10/lettore/f", "/data/data/lettore/f", "/proc/self/fd/8",
+                "/storage/emulated/0/Android/data/lettore/x", "/sdcard/Android/obb/lettore/x"})
+            assertTrue(p, NomeFile.privato(p, "lettore", casa));
+        assertFalse(NomeFile.privato(casa + "2/libro.txt", "lettore", casa));
+        assertFalse(NomeFile.privato("/sdcard/Download/Libro.pdf", "lettore", casa));
+    }
+
+    @Test public void f13_mancanoByteMaLaFineSembraNormale() {
+        for (int arrivati : new int[]{0, 7}) {
+            ByteArrayInputStream in = new ByteArrayInputStream(new byte[arrivati]);
+            assertThrows(EOFException.class, () -> NomeFile.copia(in, new ByteArrayOutputStream(), 10, 8, () -> false));
+        }
+    }
+
+    @Test public void f13_laMisuraDichiarataNonTroncaENonScavalcaIlLimite() throws Exception {
+        byte[] libro = new byte[100_000];
+        libro[libro.length - 1] = 7;
+        for (int attesi : new int[]{-1, 0, 3, libro.length}) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            assertEquals(libro.length, NomeFile.copia(new ByteArrayInputStream(libro), out,
+                libro.length, attesi, () -> false));
+            assertArrayEquals(libro, out.toByteArray());
+            assertThrows(NomeFile.TroppoGrande.class, () -> NomeFile.copia(new ByteArrayInputStream(libro),
+                new ByteArrayOutputStream(), libro.length - 1, attesi, () -> false));
+        }
+    }
+
+    @Test public void f23_ogniSelettoreHaLaSuaCopia() throws Exception {
+        File dir = cartella.getRoot();
+        File a = NomeFile.nuovaCopia(dir), b = NomeFile.nuovaCopia(dir);
+        assertNotEquals(a, b);
+        assertTrue(NomeFile.ritrovaCopia(dir, b.getName()).delete());
+        assertTrue(NomeFile.ritrovaCopia(dir, a.getName()).isFile());
+        assertNull(NomeFile.ritrovaCopia(dir, "../" + a.getName()));
+        assertNull(NomeFile.ritrovaCopia(dir, "libro.json"));
     }
 
     @Test public void unNomeBuonoNonSiTocca() throws Exception { // o cambierebbe la chiave del segnalibro

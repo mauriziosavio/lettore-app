@@ -32,6 +32,103 @@ public class TimerTest extends BancoDiProva {
         assertEquals("stato:" + pos + ":false", casa.eventi.get(n - 1));
     }
 
+    @Test public void n19_f16_accesoNelSilenzioDiFineCapitolo() {
+        for (boolean silenzi : new boolean[]{true, false}) {
+            monta();
+            motore.accettaSilenzi = silenzi;
+            List<String> f = frasi(20);
+            leggiCapitoli(f, 4);
+            orologio.avanza(51 + durata(f.get(4)) + PAUSA / 2);
+            regia.timerCapitolo();
+            fermoSu(5, "timercapitolo");
+            orologio.avanza(60_000);
+            assertEquals(f.subList(4, 5), motore.testiSentiti());
+        }
+    }
+
+    @Test public void f17_titoloEUnaFraseFannoUnCapitolo() {
+        leggi(frasi(8), 0);
+        regia.capitoli(new int[]{0, 1, 3, 5});
+        regia.timerCapitolo();
+        orologio.avanza(60_000);
+        fermoSu(3, "timercapitolo");
+        assertEquals(3, motore.sentiti.size());
+    }
+
+    @Test public void n20_ilSegnalibroNonAnnunciaAudioMaiUscito() {
+        leggi(frasi(5), 1);
+        regia.timer(500);
+        orologio.avanza(60_000);
+        fermoSu(2, "timer");
+        assertFalse(casa.ha("pos:2:true"));
+    }
+
+    @Test public void n21_cambioVoceMentreSiFinisceIlPeriodo() {
+        leggi(Arrays.asList("Fra le case,", "dietro il ponte.", "Oltre."), 0);
+        regia.timer(500);
+        orologio.avanza(600);
+        regia.voceCambiata();
+        orologio.avanza(60_000);
+        fermoSu(2, "timer");
+        assertFalse(motore.testiSentiti().contains("Oltre."));
+    }
+
+    @Test public void f19_f20_primaDelServizioRestaLaDurataScelta() {
+        Regole.Timer t = Regole.Timer.fra(45 * 60_000L, orologio.adesso());
+        orologio.avanza(44 * 60_000L);
+        assertEquals(60_000, t.resto(orologio.adesso()));
+        assertEquals(45, t.minuti(), 0);
+        regia.impostaTimer(t);
+        assertEquals(60_000, regia.timerResto());
+        leggi(frasi(50), 0);
+        orologio.avanza(61_000);
+        assertTrue(casa.finito == null); // finisce la frase prima di offrire il timer
+        orologio.avanza(5_000);
+        assertEquals(45, casa.finito.minuti(), 0);
+        assertFalse(casa.finito.capitolo);
+        assertEquals(0, regia.timer().minuti(), 0);
+    }
+
+    @Test public void f19_f20_capitoloInAttesaEScadenzaSenzaLettura() {
+        Regole.Timer t = Regole.Timer.fra(500, orologio.adesso());
+        orologio.avanza(1_000);
+        regia.impostaTimer(t);
+        assertEquals(0, regia.timerResto());
+        assertTrue(casa.finito == null);
+        regia.impostaTimer(Regole.Timer.CAPITOLO);
+        assertTrue(regia.timer().capitolo);
+        assertEquals(0, regia.timer().minuti(), 0);
+        leggiCapitoli(frasi(10), 4);
+        orologio.avanza(10_000);
+        assertTrue(casa.finito.capitolo);
+        assertEquals(0, casa.finito.minuti(), 0);
+        fermoSu(5, "timercapitolo");
+    }
+
+    @Test public void f20_iMinutiRimandatiAlPlayNonCambianoLaProposta() {
+        long ora = orologio.adesso();
+        Regole.Timer t = Regole.Timer.fra(45 * 60_000L, ora);
+        ora += 10 * 60_000 + 2_500;
+        Regole.Timer ripetuto = t.richiesta(34 * 60_000 + 57_000, ora);
+        assertEquals(45, ripetuto.minuti(), 0);
+        assertEquals(t.fine, ripetuto.fine);
+        assertEquals(30, t.richiesta(30 * 60_000, ora).minuti(), 0);
+        assertEquals(0.5, t.richiesta(30_000, ora).minuti(), 0);
+        assertEquals(0, t.richiesta(0, ora).minuti(), 0);
+    }
+
+    @Test public void f20_soloSpegnimentiNegliUltimiQuindiciMinuti() {
+        long ora = orologio.adesso();
+        assertFalse(Regole.Timer.recente(0, ora));
+        assertFalse(Regole.Timer.recente(ora + 1, ora));
+        assertTrue(Regole.Timer.recente(ora, ora));
+        assertTrue(Regole.Timer.recente(ora - 899_999, ora));
+        assertFalse(Regole.Timer.recente(ora - 900_000, ora));
+        regia.timer(100);
+        orologio.avanza(500);
+        assertTrue(casa.finito == null);
+    }
+
     /* ---- minuti ---- */
 
     @Test public void iMinutiFinisconoLaFraseCominciata() {
@@ -239,8 +336,8 @@ public class TimerTest extends BancoDiProva {
             int da = r.nextInt(14);
             leggiCapitoli(f, da);
             orologio.avanza(r.nextInt(3_000));
-            regia.timerCapitolo();
             int fine = (regia.pos() / 5 + 1) * 5;
+            regia.timerCapitolo(); // nel silenzio finale può già avere spostato il segno
             orologio.avanza(600_000);
             String dove = "giro " + giro;
             if (fine == 20) { assertTrue(dove, casa.ha("fine:-1:false")); continue; }

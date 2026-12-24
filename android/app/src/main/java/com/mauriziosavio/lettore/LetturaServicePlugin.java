@@ -19,6 +19,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -27,7 +28,7 @@ import java.util.List;
  * JS → nativo: play(coda completa), riprendi, pause, salta, getPos, stop, timer, voci, setVoce,
  * vociNaturali, scaricaVoce, annullaScaricamento, dettagliVoci, fileInArrivo, fileRicevuto,
  * salvaCopia, unisciStat.
- * Nativo → JS: evento "mediaAction" {azione: pos|stato|fine|parola|voceko|errore, i, playing, chiave}
+ * Nativo → JS: evento "mediaAction" {azione: pos|stato|fine|parola|voceko|errore, i, playing, chiave, passo}
  * e {azione: "anteprima", stato: "fine"|"errore", nome} quando finisce l'assaggio di una voce;
  * {azione: "scaricamento", id, stato, …} per le voci da scaricare (vedi vociNaturali e voceLettore);
  * {azione: "timer", capitolo, i} quando il timer ferma la lettura; {azione: "file", id, stato, …}
@@ -140,6 +141,14 @@ public class LetturaServicePlugin extends Plugin {
         super.handleOnDestroy();
     }
 
+    /** L'evento conserva il passo di quando è nato, anche se la pagina lo vedrà dopo un salto. */
+    private static void libro(JSObject o, String chiave) {
+        o.put("chiave", chiave != null ? chiave : "");
+        o.put("passo", ReadingService.passoCorrente());
+    }
+
+    private static long passo(PluginCall call) { return call.getData().optLong("passo", 0); }
+
     static void emit(String azione, int i, boolean playing) {
         emit(azione, i, playing, ReadingService.chiaveCorrente());
     }
@@ -153,7 +162,7 @@ public class LetturaServicePlugin extends Plugin {
                 o.put("azione", azione);
                 if (i >= 0) o.put("i", i);
                 o.put("playing", playing);
-                o.put("chiave", chiave != null ? chiave : "");
+                libro(o, chiave);
                 p.notifyListeners("mediaAction", o);
             }
         } catch (Throwable ignored) { }
@@ -170,7 +179,7 @@ public class LetturaServicePlugin extends Plugin {
                 o.put("i", i);
                 o.put("playing", playing);
                 o.put("voce", voce);
-                o.put("chiave", ReadingService.chiaveCorrente());
+                libro(o, ReadingService.chiaveCorrente());
                 p.notifyListeners("mediaAction", o);
             }
         } catch (Throwable ignored) { }
@@ -192,7 +201,7 @@ public class LetturaServicePlugin extends Plugin {
                 o.put("motivo", motivo);
                 if (i >= 0) o.put("i", i);
                 o.put("playing", playing);
-                if (chiave != null) o.put("chiave", chiave);
+                if (chiave != null) libro(o, chiave);
                 p.notifyListeners("mediaAction", o);
             }
         } catch (Throwable ignored) { }
@@ -210,7 +219,7 @@ public class LetturaServicePlugin extends Plugin {
                 o.put("capitolo", capitolo);
                 o.put("i", i);
                 o.put("playing", false);
-                o.put("chiave", ReadingService.chiaveCorrente());
+                libro(o, ReadingService.chiaveCorrente());
                 p.notifyListeners("mediaAction", o);
             }
         } catch (Throwable ignored) { }
@@ -225,7 +234,7 @@ public class LetturaServicePlugin extends Plugin {
                 o.put("azione", "parola");
                 o.put("i", i);
                 o.put("da", da);
-                o.put("chiave", ReadingService.chiaveCorrente());
+                libro(o, ReadingService.chiaveCorrente());
                 p.notifyListeners("mediaAction", o);
             }
         } catch (Throwable ignored) { }
@@ -251,7 +260,7 @@ public class LetturaServicePlugin extends Plugin {
             JSArray pg = call.getArray("pagine");
             JSArray pa = call.getArray("pause");
             List<String> frasi = new ArrayList<>();
-            for (int i = 0; i < f.length(); i++) frasi.add(f.getString(i));
+            for (int i = 0; f != null && i < f.length(); i++) frasi.add(f.getString(i));
             int[] pagine = new int[pg != null ? pg.length() : 0];
             for (int i = 0; i < pagine.length; i++) pagine[i] = pg.getInt(i);
             int[] pause = new int[pa != null ? pa.length() : 0];
@@ -293,7 +302,7 @@ public class LetturaServicePlugin extends Plugin {
                 call.getString("chiave", ""),
                 call.getString("versione", ""),
                 capT, capI, capP, copertina, capoversi,
-                Boolean.TRUE.equals(call.getBoolean("dolce", false)));
+                Boolean.TRUE.equals(call.getBoolean("dolce", false)), passo(call));
         } catch (Throwable ignored) { }
         call.resolve();
     }
@@ -307,7 +316,7 @@ public class LetturaServicePlugin extends Plugin {
         try {
             ReadingService.riprendiStatica(getContext(), call.getString("chiave", ""), call.getString("versione", ""),
                 call.getInt("a", -1), call.getDouble("rate", 0.0).floatValue(),
-                Boolean.TRUE.equals(call.getBoolean("dolce", false)), serve -> {
+                Boolean.TRUE.equals(call.getBoolean("dolce", false)), passo(call), serve -> {
                     JSObject o = new JSObject();
                     o.put("serve", serve);
                     call.resolve(o);
@@ -340,7 +349,7 @@ public class LetturaServicePlugin extends Plugin {
                 call.getInt("a", -1),
                 call.getDouble("rate", 0.0).floatValue(),
                 Boolean.TRUE.equals(call.getBoolean("leggi", false)),
-                chiave != null ? chiave : "",
+                chiave != null ? chiave : "", passo(call),
                 (ok, quale) -> {
                     JSObject o = new JSObject();
                     o.put("ok", ok);
@@ -350,23 +359,40 @@ public class LetturaServicePlugin extends Plugin {
         } catch (Throwable t) { call.resolve(); }
     }
 
-    /** Posizione corrente del motore nativo: {i, playing, chiave, timer (secondi rimasti),
-     *  timerCapitolo (si ferma a fine capitolo)}. */
+    /** Posizione e passo si leggono insieme, dopo i comandi già inviati. timerDi è la
+     *  durata scelta, anche quando il servizio deve ancora nascere. */
     @PluginMethod
     public void getPos(PluginCall call) {
-        JSObject o = new JSObject();
-        try {
-            String[] chiave = new String[]{""};
-            int[] r = ReadingService.posizione(getContext(), chiave);
-            o.put("i", r[0]);
-            o.put("playing", r[1] == 1);
-            o.put("chiave", chiave[0]);
-            o.put("timer", r.length > 2 ? r[2] : 0);
-            o.put("timerCapitolo", ReadingService.timerCapitolo());
-        } catch (Throwable ignored) {
-            o.put("i", -1); o.put("playing", false); o.put("chiave", ""); o.put("timer", 0);
-        }
-        call.resolve(o);
+        main.post(() -> {
+            JSObject o = new JSObject();
+            try {
+                String[] chiave = new String[]{""};
+                int[] r = ReadingService.posizione(getContext(), chiave);
+                o.put("i", r[0]);
+                o.put("playing", r[1] == 1);
+                libro(o, chiave[0]);
+                o.put("timer", r[2]);
+                Regole.Timer t = ReadingService.timerCorrente();
+                o.put("timerCapitolo", t.capitolo);
+                o.put("timerDi", t.scaduto(android.os.SystemClock.elapsedRealtime()) ? 0 : t.minuti());
+            } catch (Throwable ignored) {
+                o.put("i", -1); o.put("playing", false); libro(o, "");
+                o.put("timer", 0); o.put("timerCapitolo", false); o.put("timerDi", 0);
+            }
+            try {
+                android.content.SharedPreferences p =
+                    getContext().getSharedPreferences("lettura", android.content.Context.MODE_PRIVATE);
+                long ora = System.currentTimeMillis(), quando = p.getLong("timerQuando", 0);
+                if (Regole.Timer.recente(quando, ora)) {
+                    JSObject fine = new JSObject();
+                    fine.put("di", p.getLong("timerDurata", 0) / 60_000.0);
+                    fine.put("capitolo", p.getBoolean("timerCapitolo", false));
+                    fine.put("fa", ora - quando);
+                    o.put("timerFinito", fine);
+                }
+            } catch (Throwable ignored) { }
+            call.resolve(o);
+        });
     }
 
     @PluginMethod
@@ -380,21 +406,23 @@ public class LetturaServicePlugin extends Plugin {
     /** Statistiche di ascolto: {oggi, totale} in secondi e {libri} finiti. */
     @PluginMethod
     public void stats(PluginCall call) {
-        JSObject o = new JSObject();
-        try {
-            android.content.SharedPreferences p =
-                getContext().getSharedPreferences("lettura", android.content.Context.MODE_PRIVATE);
-            String oggi = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
-                .format(new java.util.Date());
-            long extra = ReadingService.statSessioneCorrente(); // sessione in corso, non ancora salvata
-            long og = oggi.equals(p.getString("statGiorno", "")) ? p.getLong("statOggi", 0) : 0;
-            o.put("oggi", og + extra);
-            o.put("totale", p.getLong("statTot", 0) + extra);
-            o.put("libri", p.getInt("statLibri", 0));
-        } catch (Throwable ignored) {
-            o.put("oggi", 0); o.put("totale", 0); o.put("libri", 0);
-        }
-        call.resolve(o);
+        main.post(() -> {
+            JSObject o = new JSObject();
+            try {
+                android.content.SharedPreferences p =
+                    getContext().getSharedPreferences("lettura", android.content.Context.MODE_PRIVATE);
+                String oggi = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                    .format(new java.util.Date());
+                long extra = ReadingService.statSessioneCorrente(); // sessione in corso, non ancora salvata
+                long og = oggi.equals(p.getString("statGiorno", "")) ? p.getLong("statOggi", 0) : 0;
+                o.put("oggi", og + extra);
+                o.put("totale", p.getLong("statTot", 0) + extra);
+                o.put("libri", p.getInt("statLibri", 0));
+            } catch (Throwable ignored) {
+                o.put("oggi", 0); o.put("totale", 0); o.put("libri", 0);
+            }
+            call.resolve(o);
+        });
     }
 
     /** Il libro arrivato con «Apri con» o «Condividi», per la pagina che si apre adesso:
@@ -418,34 +446,45 @@ public class LetturaServicePlugin extends Plugin {
      *  così ripristinare due volte non raddoppia nulla. */
     @PluginMethod
     public void unisciStat(PluginCall call) {
-        try {
-            android.content.SharedPreferences p =
-                getContext().getSharedPreferences("lettura", android.content.Context.MODE_PRIVATE);
-            String oggi = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
-            long og = oggi.equals(p.getString("statGiorno", "")) ? p.getLong("statOggi", 0) : 0;
-            p.edit()
-                .putLong("statTot", Math.max(p.getLong("statTot", 0), call.getDouble("totale", 0.0).longValue()))
-                .putInt("statLibri", Math.max(p.getInt("statLibri", 0), call.getInt("libri", 0)))
-                .putString("statGiorno", oggi)
-                .putLong("statOggi", Math.max(og, call.getDouble("oggi", 0.0).longValue()))
-                .apply();
-        } catch (Throwable ignored) { }
-        call.resolve();
+        main.post(() -> {
+            try {
+                android.content.SharedPreferences p =
+                    getContext().getSharedPreferences("lettura", android.content.Context.MODE_PRIVATE);
+                String oggi = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
+                long og = oggi.equals(p.getString("statGiorno", "")) ? p.getLong("statOggi", 0) : 0;
+                // Come stats(), sul thread che versa la sessione: nessun versamento a metà conto.
+                long extra = ReadingService.statSessioneCorrente();
+                p.edit()
+                    .putLong("statTot", Regole.unisciSecondi(p.getLong("statTot", 0), call.getDouble("totale", 0.0).longValue(), extra))
+                    .putInt("statLibri", Math.max(p.getInt("statLibri", 0), call.getInt("libri", 0)))
+                    .putString("statGiorno", oggi)
+                    .putLong("statOggi", Regole.unisciSecondi(og, call.getDouble("oggi", 0.0).longValue(), extra))
+                    .apply();
+            } catch (Throwable ignored) { }
+            call.resolve();
+        });
     }
 
     /* ---- copia di sicurezza: Android chiede dove metterla ---- */
 
-    private static final String COPIA_FILE = "copia.json"; // il testo, in attesa della scelta
+    // Capacitor ricorda una sola chiamata in attesa del selettore per plugin.
+    private final java.util.concurrent.atomic.AtomicBoolean esportando = new java.util.concurrent.atomic.AtomicBoolean();
 
     /** {nome, testo} → {esito:"salvata"|"annullata"|"errore"}. Si apre il selettore di sistema
      *  (telefono, Drive…) col nome già scritto. */
     @PluginMethod
     public void salvaCopia(PluginCall call) {
+        if (!esportando.compareAndSet(false, true)) {
+            rispondiCopia(call, "errore");
+            return;
+        }
         try {
+            call.getData().remove("_copia");
             String testo = call.getString("testo", "");
             /* il testo aspetta in un file: se Android chiude l'app mentre si sceglie la cartella,
                i dati della chiamata viaggiano in un pacchetto che ha un limite di grandezza */
-            java.io.File f = new java.io.File(getContext().getCacheDir(), COPIA_FILE);
+            File f = NomeFile.nuovaCopia(getContext().getCacheDir());
+            call.getData().put("_copia", f.getName());
             try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
                 out.write((testo != null ? testo : "").getBytes(java.nio.charset.StandardCharsets.UTF_8));
             }
@@ -460,29 +499,40 @@ public class LetturaServicePlugin extends Plugin {
 
     @ActivityCallback
     private void copiaScelta(PluginCall call, ActivityResult r) {
-        if (call == null) return;
-        final android.net.Uri dove = r.getResultCode() == android.app.Activity.RESULT_OK && r.getData() != null
-            ? r.getData().getData() : null;
-        if (dove == null) { esitoCopia(call, "annullata"); return; }
-        new Thread(() -> { // su Drive può metterci un po'
-            String esito = "errore";
-            java.io.File f = new java.io.File(getContext().getCacheDir(), COPIA_FILE);
+        if (call == null) { esportando.set(false); return; }
+        try {
+            final android.net.Uri dove = r.getResultCode() == android.app.Activity.RESULT_OK && r.getData() != null
+                ? r.getData().getData() : null;
+            if (dove == null) { esitoCopia(call, "annullata"); return; }
+            File f = NomeFile.ritrovaCopia(getContext().getCacheDir(), call.getString("_copia"));
+            if (f == null) { esitoCopia(call, "errore"); return; }
             android.content.ContentResolver cr = getContext().getContentResolver();
-            try (java.io.InputStream in = new java.io.FileInputStream(f);
-                 java.io.OutputStream out = cr.openOutputStream(dove, "wt")) {
-                if (out != null && ApriCon.copia(in, out, Long.MAX_VALUE, () -> false) > 0) {
-                    out.flush();
-                    esito = "salvata";
-                }
-            } catch (Throwable ignored) { esito = "errore"; }
-            if (!"salvata".equals(esito)) // meglio nessun file che uno a metà
-                try { android.provider.DocumentsContract.deleteDocument(cr, dove); } catch (Throwable ignored) { }
-            esitoCopia(call, esito);
-        }).start();
+            new Thread(() -> { // su Drive può metterci un po'
+                String esito = "errore";
+                try (java.io.InputStream in = new java.io.FileInputStream(f);
+                     java.io.OutputStream out = cr.openOutputStream(dove, "wt")) {
+                    if (out != null && NomeFile.copia(in, out, Long.MAX_VALUE, -1, () -> false) > 0) {
+                        out.flush();
+                        esito = "salvata";
+                    }
+                } catch (Throwable ignored) { esito = "errore"; }
+                if (!"salvata".equals(esito)) // meglio nessun file che uno a metà
+                    try { android.provider.DocumentsContract.deleteDocument(cr, dove); } catch (Throwable ignored) { }
+                esitoCopia(call, esito);
+            }).start();
+        } catch (Throwable t) { esitoCopia(call, "errore"); }
     }
 
     private void esitoCopia(PluginCall call, String esito) {
-        try { new java.io.File(getContext().getCacheDir(), COPIA_FILE).delete(); } catch (Throwable ignored) { }
+        try {
+            File f = NomeFile.ritrovaCopia(getContext().getCacheDir(), call.getString("_copia"));
+            if (f != null) f.delete();
+        } catch (Throwable ignored) { }
+        esportando.set(false);
+        rispondiCopia(call, esito);
+    }
+
+    private static void rispondiCopia(PluginCall call, String esito) {
         JSObject o = new JSObject();
         o.put("esito", esito);
         call.resolve(o);
@@ -493,11 +543,13 @@ public class LetturaServicePlugin extends Plugin {
      *  cominciata si finisce. */
     @PluginMethod
     public void timer(PluginCall call) {
-        try {
-            if (Boolean.TRUE.equals(call.getBoolean("fineCapitolo", false))) ReadingService.timerCapitoloStatico();
-            else ReadingService.timerStatico(call.getDouble("minuti", 0.0));
-        } catch (Throwable ignored) { }
-        call.resolve();
+        main.post(() -> {
+            try {
+                ReadingService.timerStatico(getContext(), call.getDouble("minuti", 0.0),
+                    Boolean.TRUE.equals(call.getBoolean("fineCapitolo", false)));
+            } catch (Throwable ignored) { }
+            call.resolve();
+        });
     }
 
     /** Elenco delle voci italiane: {voci:[{nome, etichetta, predefinita, quality, latency,
@@ -582,14 +634,25 @@ public class LetturaServicePlugin extends Plugin {
      *  fatica, e scelta:true se non ce n'era una e adesso si legge con quella. */
     @PluginMethod
     public void scaricaVoceLettore(PluginCall call) {
-        PonteLettore.di(getContext()).scarica();
-        call.resolve();
+        comandoLettore(call, false);
     }
 
     @PluginMethod
     public void annullaVoceLettore(PluginCall call) {
-        PonteLettore.di(getContext()).annulla();
-        call.resolve();
+        comandoLettore(call, true);
+    }
+
+    private static final Regole.Scaricamento scaricamento = new Regole.Scaricamento();
+
+    private void comandoLettore(PluginCall call, boolean annulla) {
+        boolean ok = false;
+        try {
+            PonteLettore p = PonteLettore.di(getContext());
+            ok = annulla ? scaricamento.esegui(true, p::annulla) : scaricamento.esegui(false, p::scarica);
+        } catch (Throwable ignored) { }
+        JSObject o = new JSObject();
+        o.put("ok", ok);
+        call.resolve(o);
     }
 
     /** → {ok}. Libera lo spazio; se si leggeva con lei la lettura continua con la voce di sistema. */
@@ -606,8 +669,14 @@ public class LetturaServicePlugin extends Plugin {
 
     static void emitVoce(JSObject o) {
         try {
+            if (VociLettore.PACCHETTO.equals(o.optString("id")) && "scaricamento".equals(o.optString("azione")))
+                scaricamento.notizia(o.optString("stato"), o.optString("motivo"), o.has("percento"));
             LetturaServicePlugin p = instance;
-            if (p != null) p.main.post(() -> p.notifyListeners("mediaAction", o));
+            if (p != null) p.main.post(() -> {
+                // Il file può essere stato superato o già preso tramite fileInArrivo.
+                if ("file".equals(o.optString("azione")) && !ApriCon.vale(o.optInt("id"), o.optString("stato"))) return;
+                p.notifyListeners("mediaAction", o);
+            });
         } catch (Throwable ignored) { }
     }
 

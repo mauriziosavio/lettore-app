@@ -11,6 +11,10 @@ final class CasaFinta implements Regia.Casa {
     int focus = CONCESSO; // la risposta di Android
     /** L'ordine delle mosse che contano per Android: primo piano, focus, audio nostro, voce. */
     final List<String> mosse = new ArrayList<>();
+    Regole.Timer finito;
+    @Override public void timerFinito(Regole.Timer quale) { finito = quale; }
+    int rinnovi;
+    @Override public void rinnova() { rinnovi++; }
     boolean statAperta = false;
 
     @Override public void salva() { if (regia != null) segnalibro = regia.pos(); }

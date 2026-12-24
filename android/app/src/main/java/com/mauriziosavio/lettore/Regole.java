@@ -75,6 +75,43 @@ final class Regole {
             && chiave.equals(chiaveQui) && versione.equals(versioneQui);
     }
 
+    /** stats() somma la sessione ancora aperta: la copia può già comprenderla. */
+    static long unisciSecondi(long salvati, long copia, long inCorso) {
+        return Math.max(salvati, Math.max(0, copia) - inCorso);
+    }
+
+    /** Solo per il ponte che restituisce ancora void. L'avvio accettato manda subito la
+     *  prima notizia (senza percentuale), anche se la pagina si è chiusa. Un progresso
+     *  non è un nuovo avvio e non riapre un annullamento già chiesto. */
+    static final class Scaricamento {
+        private int avvii;
+        private boolean annullabile;
+
+        synchronized void notizia(String stato, String motivo, boolean progresso) {
+            if (!"inscaricamento".equals(stato) || "preparo".equals(motivo)) annullabile = false;
+            else if (!progresso) { avvii++; annullabile = true; }
+        }
+
+        // Con il ponte aggiornato i riferimenti ai metodi boolean usano direttamente l'esito.
+        boolean esegui(boolean annulla, java.util.function.BooleanSupplier comando) {
+            return comando.getAsBoolean();
+        }
+
+        boolean esegui(boolean annulla, Runnable comando) {
+            synchronized (this) {
+                if (!annulla) {
+                    int prima = avvii;
+                    comando.run();
+                    return avvii != prima;
+                }
+                if (!annullabile) return false;
+                annullabile = false;
+            }
+            comando.run(); // chiudere la connessione può aspettare chi sta leggendo
+            return true;
+        }
+    }
+
     enum Attesa { NORMALE, TIENI, BASTA }
 
     /**
@@ -90,6 +127,43 @@ final class Regole {
     }
     static final long ATTESA_PASSO = 5 * 60_000L;
 
+    /** Lo stesso timer prima e dopo la nascita del servizio. La scadenza è sull'orologio
+     *  monotono: il tempo di avvio si scala dal resto, mai dalla durata da riproporre. */
+    static final class Timer {
+        static final Timer SPENTO = new Timer(0, 0, false);
+        static final Timer CAPITOLO = new Timer(0, 0, true);
+        final long fine, durata;
+        final boolean capitolo;
+
+        private Timer(long fine, long durata, boolean capitolo) {
+            this.fine = fine;
+            this.durata = durata;
+            this.capitolo = capitolo;
+        }
+
+        static Timer fra(long ms, long ora) {
+            return ms > 0 && ms <= Long.MAX_VALUE - ora ? new Timer(ora + ms, ms, false) : SPENTO;
+        }
+
+        /** Al play la pagina può rimandare i minuti rimasti, anche con una frazione
+         *  di secondo persa da getPos. Se la scadenza coincide, conserva la scelta
+         *  originale. I minuti interi del selettore sono sempre una nuova scelta. */
+        Timer richiesta(long ms, long ora) {
+            if (ms > 0 && ms < durata && ms % 60_000 != 0 && fine > ora
+                    && Math.abs(resto(ora) - ms) <= 1_000) return this;
+            return fra(ms, ora);
+        }
+
+        long resto(long ora) { return Math.max(0, fine - ora); }
+        boolean scaduto(long ora) { return fine > 0 && fine <= ora; }
+        double minuti() { return durata / 60_000.0; }
+
+        /** Dopo una ricreazione vale solo uno spegnimento recente, anche se è cambiata l'ora. */
+        static boolean recente(long quando, long ora) {
+            return quando > 0 && ora >= quando && ora - quando < 15 * 60_000L;
+        }
+    }
+
     private static final long PAUSA_LUNGA = 10 * 60_000;
 
     /** Ripresa morbida: dopo più di dieci minuti fermi su pos si riparte dalla frase prima, per
@@ -101,11 +175,11 @@ final class Regole {
     }
 
     /** Con la frase i finisce un capitolo? inizi = prima frase di ogni capitolo, in ordine.
-     *  Un capitolo di una o due frasi sole («Parte prima», e subito sotto «Capitolo 1») non
-     *  è una fine: stessa regola in fineCapitoloA della pagina. */
+     *  Due titoli di fila («Parte prima», «Capitolo 1») si leggono insieme. Dopo il titolo
+     *  basta una frase di testo perché sia un capitolo, anche brevissimo. */
     static boolean fineCapitolo(int[] inizi, int i) {
         int k = java.util.Arrays.binarySearch(inizi, i + 1);
-        return k >= 0 && i + 1 - (k > 0 ? inizi[k - 1] : 0) > 2;
+        return k >= 0 && i + 1 - (k > 0 ? inizi[k - 1] : 0) >= 2;
     }
 
     /** La frase finisce con un segno che chiude, o con una pausa lunga (un titolo): non è un

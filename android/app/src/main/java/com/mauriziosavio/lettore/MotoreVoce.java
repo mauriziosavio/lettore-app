@@ -74,4 +74,8 @@ interface MotoreVoce {
     /** Passa alla migliore voce italiana classica installata sul dispositivo, diversa da quella
      *  in uso. false = non ce n'è un'altra. La scelta dell'utente resta salvata. */
     boolean ripiega();
+
+    /** Cede la voce neurale: va bene anche la classica già in uso sul motore di sistema.
+     *  A motore freddo true significa che la richiesta sarà applicata in prepara(). */
+    default boolean ripiegaClassica() { return ripiega(); }
 }

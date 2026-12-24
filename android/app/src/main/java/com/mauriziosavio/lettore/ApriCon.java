@@ -3,25 +3,34 @@ package com.mauriziosavio.lettore;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
 import android.provider.OpenableColumns;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.StructStat;
 
 import androidx.core.content.IntentCompat;
 
 import com.getcapacitor.JSObject;
 
+import java.io.Closeable;
+import java.io.EOFException;
 import java.io.File;
-import java.io.FileInputStream;
+import java.io.FileDescriptor;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * «Apri con» e «Condividi»: un libro che arriva da File, Gmail, WhatsApp, Drive.
@@ -39,21 +48,39 @@ final class ApriCon {
     private static final long MARGINE = 30L * 1024 * 1024; // spazio da lasciare al telefono
     private static final String CARTELLA = "aperti";
 
-    interface Smetti { boolean subito(); }
-    static final class TroppoGrande extends IOException {
-        private static final long serialVersionUID = 1;
-    }
+    private static final long ATTESA = 90_000; // senza nemmeno un byte nuovo
+    private static final ExecutorService COPISTI = NomeFile.copisti("apri-libro");
+    private static final ExecutorService CHIUSURE = NomeFile.copisti("chiudi-libro");
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static final class Arrivo {
         final int id;
-        String stato = "copio", motivo = "", nome = "", tipo = "";
-        long size = 0;
-        File file;
-        Arrivo(int id) { this.id = id; }
+        final File file;
+        final CancellationSignal segnale = new CancellationSignal();
+        volatile Closeable fonte;
+        volatile long progresso = SystemClock.elapsedRealtime();
+        volatile String nome = "", tipo = "";
+        volatile long size = 0;
+        String stato = "copio", motivo = "";
+
+        Arrivo(int id, File dir) {
+            this.id = id;
+            file = new File(dir, String.valueOf(id));
+        }
+
+        void annulla() {
+            MAIN.removeCallbacksAndMessages(this);
+            // Né close né cancel (una chiamata all'altra app) sul thread dell'interfaccia.
+            try {
+                CHIUSURE.execute(() -> {
+                    butta(this);
+                    try { Closeable in = fonte; if (in != null) in.close(); } catch (Throwable ignored) { }
+                    try { segnale.cancel(); } catch (Throwable ignored) { }
+                });
+            } catch (Throwable ignored) { butta(this); }
+        }
     }
 
-    private static final ExecutorService COPISTA = Executors.newSingleThreadExecutor();
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static Arrivo ora;      // protetto dal lock della classe, come ultimo
     private static int ultimo = 0;
 
@@ -76,22 +103,42 @@ final class ApriCon {
 
         final Context app = c.getApplicationContext();
         final Uri da = u;
-        final Arrivo a;
-        synchronized (ApriCon.class) { ora = a = new Arrivo(++ultimo); }
-        /* un file sul telefono è pronto in un attimo: si dice «sto ricevendo» solo se tarda */
-        MAIN.postDelayed(() -> { if (attuale(a) && "copio".equals(a.stato)) dillo(a); }, 600);
-        COPISTA.execute(() -> {
-            if (!attuale(a)) return;
-            svuota(app);
-            String motivo = prendi(app, da, tipo, a);
-            if (!attuale(a)) { butta(a); return; }
-            synchronized (ApriCon.class) {
-                a.motivo = motivo;
-                a.stato = motivo.isEmpty() ? "pronto" : "errore";
-            }
-            if (!motivo.isEmpty()) butta(a);
-            dillo(a);
-        });
+        final Arrivo a, prima;
+        synchronized (ApriCon.class) {
+            prima = ora;
+            ora = a = new Arrivo(++ultimo, new File(app.getCacheDir(), CARTELLA));
+        }
+        if (prima != null) prima.annulla();
+        // L'arrivo come gettone permette di togliere entrambe le sveglie anche su Android 7.
+        long adesso = SystemClock.uptimeMillis();
+        MAIN.postAtTime(() -> dillo(a, true), a, adesso + 600);
+        MAIN.postAtTime(() -> controlla(a), a, adesso + ATTESA);
+        try {
+            COPISTI.execute(() -> {
+                if (!attuale(a)) return;
+                String motivo = prendi(app, da, tipo, a);
+                if (!concludi(a, motivo)) butta(a);
+            });
+        } catch (Throwable t) { concludi(a, "lettura"); } // tutti i fili occupati: mai in attesa infinita
+    }
+
+    private static void controlla(Arrivo a) {
+        if (!attuale(a)) return;
+        long resto = ATTESA - (SystemClock.elapsedRealtime() - a.progresso);
+        if (resto > 0) MAIN.postAtTime(() -> controlla(a), a, SystemClock.uptimeMillis() + resto);
+        else if (concludi(a, "lettura")) a.annulla();
+    }
+
+    private static boolean concludi(Arrivo a, String motivo) {
+        synchronized (ApriCon.class) {
+            if (!attuale(a)) return false;
+            a.motivo = motivo;
+            a.stato = motivo.isEmpty() ? "pronto" : "errore";
+        }
+        MAIN.removeCallbacksAndMessages(a);
+        if (!motivo.isEmpty()) butta(a);
+        dillo(a, false);
+        return true;
     }
 
     /** Copia il file. "" = fatto, altrimenti il motivo da dire all'utente. */
@@ -100,17 +147,23 @@ final class ApriCon {
         String schema = u.getScheme();
         boolean file = ContentResolver.SCHEME_FILE.equals(schema);
         if (!file && !ContentResolver.SCHEME_CONTENT.equals(schema)) return "niente";
-        File dir = new File(c.getCacheDir(), CARTELLA);
+        File dir = a.file.getParentFile();
         try {
             ContentResolver cr = c.getContentResolver();
-            /* nessuno deve farci aprire i NOSTRI file privati spacciandoli per suoi */
-            if (file ? nostro(c, u.getPath()) : (c.getPackageName() + ".fileprovider").equals(u.getAuthority()))
-                return "permesso";
+            String autorita = u.getAuthority();
+            if (file) {
+                if (autorita != null && !autorita.isEmpty() || !u.toString().startsWith("file:///")) return "permesso";
+            } else {
+                if (autorita == null || autorita.isEmpty()) return "niente";
+                // Android può anteporre l'utente, ad esempio 0@nome.del.provider.
+                if ((c.getPackageName() + ".fileprovider").equals(autorita.substring(autorita.lastIndexOf('@') + 1)))
+                    return "permesso";
+            }
             String nome = u.getLastPathSegment(), mime = tipo;
             long size = -1;
             if (!file) {
                 try (Cursor q = cr.query(u, new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE},
-                        null, null, null)) {
+                        null, null, null, a.segnale)) {
                     if (q != null && q.moveToFirst()) {
                         int kn = q.getColumnIndex(OpenableColumns.DISPLAY_NAME), ks = q.getColumnIndex(OpenableColumns.SIZE);
                         if (kn >= 0 && !q.isNull(kn)) nome = q.getString(kn);
@@ -118,25 +171,39 @@ final class ApriCon {
                     }
                 } catch (SecurityException e) { throw e;
                 } catch (RuntimeException ignored) { } // c'è chi non risponde a questa domanda: il file si legge lo stesso
-                String t = cr.getType(u);
-                if (mime == null || mime.contains("*")) mime = t;
+                if (!attuale(a)) return "lettura";
+                if (mime == null || mime.contains("*")) mime = cr.getType(u);
             }
             a.nome = NomeFile.pulito(nome);
             if (size > MASSIMO) return "grande";
-            if (!dir.isDirectory() && !dir.mkdirs()) return "spazio";
-            if (dir.getUsableSpace() < Math.max(0, size) + MARGINE) return "spazio";
-            a.file = new File(dir, String.valueOf(a.id));
-            try (InputStream in = file ? new FileInputStream(new File(String.valueOf(u.getPath()))) : cr.openInputStream(u);
-                 OutputStream out = new FileOutputStream(a.file)) {
-                if (in == null) return "lettura";
-                a.size = copia(in, out, MASSIMO, () -> !attuale(a));
-            }
+            if (!attuale(a)) return "lettura";
+            if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) return "spazio";
+            try (AssetFileDescriptor fd = file ? apriFile(c, u.getPath())
+                    : cr.openAssetFileDescriptor(u, "r", a.segnale)) {
+                if (fd == null) return "lettura";
+                a.fonte = fd; // anche creare lo stream può attendere l'altra app
+                if (!attuale(a)) return "lettura";
+                long attesi = Math.max(size, fd.getLength());
+                if (attesi > MASSIMO) return "grande";
+                if (dir.getUsableSpace() < Math.max(0, attesi) + MARGINE) return "spazio";
+                try (InputStream in = fd.createInputStream(); OutputStream out = new FileOutputStream(a.file)) {
+                    a.fonte = in;
+                    a.size = NomeFile.copia(in, out, MASSIMO, attesi, () -> {
+                        a.progresso = SystemClock.elapsedRealtime();
+                        return !attuale(a);
+                    });
+                }
+            } finally { a.fonte = null; }
             if (a.size == 0) return "vuoto";
             a.tipo = mime != null ? mime : "";
             a.nome = NomeFile.completo(nome, mime, a.file);
             return "";
-        } catch (TroppoGrande e) {
+        } catch (NomeFile.TroppoGrande e) {
             return "grande";
+        } catch (EOFException e) {
+            return "lettura";
+        } catch (ErrnoException e) {
+            return e.errno == OsConstants.ENOENT ? "sparito" : "permesso";
         } catch (SecurityException e) {
             return "permesso";
         } catch (FileNotFoundException e) {
@@ -146,47 +213,56 @@ final class ApriCon {
         }
     }
 
-    private static boolean nostro(Context c, String percorso) throws IOException {
-        if (percorso == null) return true;
-        String p = new File(percorso).getCanonicalPath();
-        File casa = c.getFilesDir().getParentFile();
-        return casa != null && p.startsWith(casa.getCanonicalPath() + File.separator);
+    /** Si legge dallo stesso descrittore che si controlla. Un collegamento sostituito
+     *  dopo l'apertura non può far leggere un altro file. O_NONBLOCK evita l'attesa
+     *  di uno scrittore prima ancora di scoprire che il file è una FIFO. */
+    private static AssetFileDescriptor apriFile(Context c, String percorso) throws IOException, ErrnoException {
+        if (percorso == null || !percorso.startsWith("/") || percorso.indexOf(0) >= 0)
+            throw new SecurityException();
+        FileDescriptor fd = Os.open(percorso, OsConstants.O_RDONLY | OsConstants.O_NONBLOCK, 0);
+        try {
+            StructStat aperto = Os.fstat(fd);
+            if (!OsConstants.S_ISREG(aperto.st_mode)) throw new SecurityException();
+            String canonico = new File(percorso).getCanonicalPath();
+            StructStat nome = Os.lstat(canonico);
+            if (!OsConstants.S_ISREG(nome.st_mode) || nome.st_dev != aperto.st_dev || nome.st_ino != aperto.st_ino)
+                throw new SecurityException();
+            String casa = c.getDataDir().getCanonicalPath();
+            String dispositivo = c.createDeviceProtectedStorageContext().getDataDir().getCanonicalPath();
+            try (ParcelFileDescriptor p = ParcelFileDescriptor.dup(fd)) {
+                String reale = Os.readlink("/proc/self/fd/" + p.getFd());
+                if (NomeFile.privato(reale, c.getPackageName(), casa, dispositivo)
+                        || NomeFile.privato(canonico, c.getPackageName(), casa, dispositivo))
+                    throw new SecurityException();
+                return new AssetFileDescriptor(p.dup(), 0, AssetFileDescriptor.UNKNOWN_LENGTH);
+            }
+        } finally { Os.close(fd); }
     }
 
-    /** Copia a pezzi; restituisce i byte copiati. Si ferma se diventano troppi (non tutti dicono
-     *  prima quanto è grande un file) o se nel frattempo non serve più. */
-    static long copia(InputStream in, OutputStream out, long massimo, Smetti smetti) throws IOException {
-        byte[] b = new byte[64 * 1024];
-        long tot = 0;
-        for (int n; (n = in.read(b)) >= 0; ) {
-            if (smetti.subito()) throw new IOException("non serve più");
-            tot += n;
-            if (tot > massimo) throw new TroppoGrande();
-            out.write(b, 0, n);
-        }
-        return tot;
-    }
+    private static synchronized boolean attuale(Arrivo a) { return ora == a && "copio".equals(a.stato); }
 
-    private static synchronized boolean attuale(Arrivo a) { return ora == a; }
+    static synchronized boolean vale(int id, String stato) {
+        return ora != null && ora.id == id && ora.stato.equals(stato);
+    }
 
     private static void butta(Arrivo a) {
-        try { if (a.file != null) a.file.delete(); } catch (Throwable ignored) { }
+        try { a.file.delete(); } catch (Throwable ignored) { }
     }
 
-    private static void svuota(Context c) {
-        try {
-            File[] l = new File(c.getCacheDir(), CARTELLA).listFiles();
-            if (l != null) for (File f : l) f.delete();
-        } catch (Throwable ignored) { }
-    }
-
-    /** All'avvio: copie rimaste da un'altra volta (app chiusa sul più bello). */
+    /** All'avvio: copie rimaste da un'altra volta (app chiusa sul più bello). Non
+     *  cancellare la copia nuova se nel frattempo è già arrivato un altro intent. */
     static void pulisci(Context c) {
-        final Context app = c.getApplicationContext();
-        COPISTA.execute(() -> {
-            synchronized (ApriCon.class) { if (ora != null) return; }
-            svuota(app);
-        });
+        final File dir = new File(c.getCacheDir(), CARTELLA);
+        try {
+            CHIUSURE.execute(() -> {
+                try {
+                    File[] l = dir.listFiles();
+                    if (l != null) for (File f : l) synchronized (ApriCon.class) {
+                        if (ora == null || !f.equals(ora.file)) f.delete();
+                    }
+                } catch (Throwable ignored) { }
+            });
+        } catch (Throwable ignored) { }
     }
 
     /** La pagina ha preso il file (o ha detto il motivo): non serve più. */
@@ -197,7 +273,7 @@ final class ApriCon {
             a = ora;
             ora = null;
         }
-        COPISTA.execute(() -> butta(a));
+        a.annulla();
     }
 
     /** {id, stato:"copio"|"pronto"|"errore", nome, tipo, size, percorso, motivo}; id 0 = niente. */
@@ -216,9 +292,12 @@ final class ApriCon {
         return o;
     }
 
-    private static void dillo(Arrivo a) {
+    private static void dillo(Arrivo a, boolean inCorso) {
         JSObject o;
-        synchronized (ApriCon.class) { o = descrivi(a); }
+        synchronized (ApriCon.class) {
+            if (ora != a || inCorso != "copio".equals(a.stato)) return;
+            o = descrivi(a);
+        }
         o.put("azione", "file");
         LetturaServicePlugin.emitVoce(o);
     }

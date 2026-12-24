@@ -43,6 +43,15 @@ await prova("filtri: chi propone il Lettore", async () => {
   const v = [chi("application/epub+zip", "content://a.b/1"), chi("application/pdf", "file:///sdcard/x.pdf"), chi("application/octet-stream", "content://a.b/d/Il.mio.libro.v2.fb2"), chi("application/zip", "content://a.b/x.fb2.zip"), chi("application/octet-stream", "content://a.b/programma.bin"), chi("application/zip", "content://a.b/foto.zip"), chi("image/jpeg", "content://a.b/1")];
   return v.join() === "true,true,true,true,false,false,false" || v;
 });
+await prova("filtri: maiuscole, molti punti e alias di Condividi", async () => {
+  const v = ["PDF", "DOCX", "TXT", "FB2", "EPUB", "FB2.ZIP"].map(e =>
+    chi("application/octet-stream", "content://a.b/d/Il.mio.libro.in.tante.parti.v2." + e));
+  if (+sh("getprop ro.build.version.sdk") >= 31)
+    v.push(chi("application/zip", "content://a.b/a.b.c.d.e.f.g.h.i.j.k.l.m.Fb2.Zip"));
+  for (const tipo of ["text/xml", "application/xml", "application/x-zip-compressed"])
+    v.push(sh(`cmd package query-activities --brief -a android.intent.action.SEND -c android.intent.category.DEFAULT -t ${tipo}`).includes(PK));
+  return v.every(Boolean) || v;
+});
 await prova("a freddo: Apri con un EPUB", async () => {
   apri("Libro.epub", "application/epub+zip"); await finche("typeof book!=='undefined'&&book&&sents.length>0");
   const v = await js("return [book.key,book.name,sents.length,recenti().length]"); return v[0] === "Libro.epub|" + fs.statSync("libri/Libro.epub").size && v[2] > 10 || v;
@@ -71,9 +80,39 @@ await prova("riaperta dopo la chiusura: il libro di prima, non il file di allora
   await finche("typeof book!=='undefined'&&book&&sents.length>0"); const v = await js("return [book.key,toastEl.textContent]"); return v[0] === k && !/Ho aperto/.test(v[1]) || v;
 });
 await prova("timer a fine capitolo: arriva al servizio e si rilegge", async () => {
-  apri("Capitoli.txt", "text/plain"); await finche("book&&book.key.startsWith('Capitoli')");
-  const v = await js("setPlaying(true);await new Promise(r=>setTimeout(r,1500));setSleep('cap',true);await new Promise(r=>setTimeout(r,600));const a=await CAP.LetturaService.getPos();setSleep(30,true);await new Promise(r=>setTimeout(r,600));const b=await CAP.LetturaService.getPos();setSleep(0,true);setPlaying(false);return [a.timerCapitolo,a.timer,b.timerCapitolo,b.timer>1700]"); return v.join() === "true,0,false,true" || v;
+  apri("Capitoli.txt", "text/plain");
+  if (!await finche("book&&book.key.startsWith('Capitoli')&&sents.length>4")) return "libro non aperto";
+  // A freddo il comando deve essere visibile già prima del primo play. Un segno
+  // su disco con la stessa chiave non basta per dire che il servizio è partito.
+  try {
+    const prima = await js(`const l=CAP.LetturaService;
+      await l.timer({minuti:45}); const m=await l.getPos();
+      await l.timer({minuti:0,fineCapitolo:true}); const c=await l.getPos();
+      return [m.timer>2600,m.timerDi,c.timerCapitolo,c.timer,c.timerDi];`);
+    if (prima.join() !== "true,45,true,0,0") return { prima };
+    await js("setIndex(0);setPlaying(true);return true");
+    if (!await finche("CAP.LetturaService.getPos().then(p=>p.playing&&p.chiave===book.key)"))
+      return ["servizio non partito", await js("return CAP.LetturaService.getPos()")];
+    const v = await js(`const l=CAP.LetturaService;
+      const a=await l.getPos();setSleep(30,true);const b=await l.getPos();
+      return [a.timerCapitolo,a.timer,b.timerCapitolo,b.timer>1700,b.timerDi];`);
+    return v.join() === "true,0,false,true,30" || v;
+  } finally { await js("setSleep(0,true);setPlaying(false);return true"); }
 });
+await prova("passo: il salto da fermo supera la pausa", async () => {
+  const v = await js(`const l=CAP.LetturaService, p=await l.getPos(), passo=Math.max(Date.now(),p.passo||0)+1;
+    const eventi=[], h=await l.addListener("mediaAction",d=>{if(d.chiave===book.key&&d.azione==="stato")eventi.push(d)});
+    try {
+      await l.pause(); await l.salta({chiave:book.key,a:3,leggi:false,passo});
+      const q=await l.getPos(), fine=Date.now()+3000;
+      while(Date.now()<fine&&!eventi.some(e=>e.passo===passo)) await new Promise(r=>setTimeout(r,50));
+      return [q.i,q.playing,q.passo===passo,eventi.some(e=>e.passo===p.passo&&!e.playing),
+        eventi.some(e=>e.passo===passo&&e.i===3&&!e.playing)];
+    } finally { await h.remove(); }`);
+  return v.join() === "3,false,true,true,true" || v;
+});
+await prova("annullamento senza scaricamento: ok falso", async () =>
+  await js("return (await CAP.LetturaService.annullaVoceLettore()).ok===false"));
 await prova("statistiche unite", async () => { const v = await js("await CAP.LetturaService.unisciStat({totale:7200,libri:3,oggi:0});await CAP.LetturaService.unisciStat({totale:60,libri:1,oggi:0});const s=await CAP.LetturaService.stats();return [s.totale>=7200,s.libri]"); return v.join() === "true,3" || v; });
 await prova("copia di sicurezza: selettore di sistema", async () => {
   await js("vaiLibreria();salvaCopia();return 1"); await dorme(4000); foto("selettore");

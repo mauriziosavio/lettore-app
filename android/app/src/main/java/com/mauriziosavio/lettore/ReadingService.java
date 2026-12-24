@@ -88,10 +88,15 @@ public class ReadingService extends MediaBrowserServiceCompat {
     private static boolean qDolce = false; // il play è un ▶ dell'utente: vale la ripresa morbida
     private static byte[] qCopertina;
     private static boolean qNuova = false;
-    /* timer chiesto dal JS mentre il servizio non era ancora nato (play a freddo):
-       scadenza assoluta in elapsedRealtime, 0 = nessuno. Consumato da sincronizza(). */
-    private static long qTimerFine = 0;
-    private static boolean qTimerCapitolo = false; // come sopra, per «Fine del capitolo»
+    /* Un solo ordine per i comandi e le loro risposte. Il passo cambia quando il comando
+       viene eseguito: una pausa ancora in coda non deve ricevere il numero del salto dopo.
+       Sopravvive al servizio e ai cambi di voce, come il processo. */
+    private static final Handler COMANDI = new Handler(Looper.getMainLooper());
+    private static long passo = 0;
+    private static volatile Regole.Timer pendente = Regole.Timer.SPENTO;
+
+    static long passoCorrente() { return passo; }
+    private static void segnaPasso(long n) { if (n > 0) passo = n; } // pagina vecchia: manca
 
     /* scritture di libro.json/copertina: un solo thread, in ordine; un salvataggio
        superato da uno più nuovo prima di cominciare viene saltato */
@@ -160,23 +165,39 @@ public class ReadingService extends MediaBrowserServiceCompat {
                            int da, float rate, String titolo, int numPages, String chiave,
                            String versione, List<String> capT, int[] capI, int[] capP, byte[] copertina,
                            int[] capoversi, boolean dolce) {
-        salvaVelocita(c, rate);
-        try {
-            synchronized (ReadingService.class) {
-                qFrasi = frasi; qPagine = pagine; qPause = pause; qDa = da;
-                qRate = rate; qTitolo = titolo; qNumPages = numPages; qChiave = chiave;
-                qCapT = capT; qCapI = capI; qCapP = capP; qCopertina = copertina;
-                qVersione = versione != null ? versione : "";
-                qCapoversi = capoversi; qDolce = dolce;
-                qFermo = false;
-                qNuova = true;
+        caricaCoda(c, frasi, pagine, pause, da, rate, titolo, numPages, chiave, versione,
+            capT, capI, capP, copertina, capoversi, dolce, 0);
+    }
+
+    static void caricaCoda(Context c, List<String> frasi, int[] pagine, int[] pause,
+                           int da, float rate, String titolo, int numPages, String chiave,
+                           String versione, List<String> capT, int[] capI, int[] capP, byte[] copertina,
+                           int[] capoversi, boolean dolce, long numero) {
+        COMANDI.post(() -> {
+            segnaPasso(numero);
+            if (frasi == null || frasi.isEmpty()) {
+                qFermo = qNuova;
+                ReadingService s = instance;
+                if (s != null && (s.regia.suona() || s.regia.attesaFocus() || s.inRipresa)) s.pausa();
+                LetturaServicePlugin.emitErrore("libro", -1, false);
+                return;
             }
-            ReadingService s = instance;
-            if (s != null) {
-                s.main.post(s::sincronizza);
-            }
-            avvia(c);
-        } catch (Throwable ignored) { }
+            salvaVelocita(c, rate);
+            try {
+                synchronized (ReadingService.class) {
+                    qFrasi = frasi; qPagine = pagine; qPause = pause; qDa = da;
+                    qRate = rate; qTitolo = titolo; qNumPages = numPages; qChiave = chiave;
+                    qCapT = capT; qCapI = capI; qCapP = capP; qCopertina = copertina;
+                    qVersione = versione != null ? versione : "";
+                    qCapoversi = capoversi; qDolce = dolce;
+                    qFermo = false;
+                    qNuova = true;
+                }
+                ReadingService s = instance;
+                if (s != null) s.sincronizza();
+                avvia(c);
+            } catch (Throwable ignored) { }
+        });
     }
 
     private static void avvia(Context c) {
@@ -192,9 +213,10 @@ public class ReadingService extends MediaBrowserServiceCompat {
 
     /** ▶ senza riconsegnare il libro, se è già in mano al servizio nella stessa versione. */
     static void riprendiStatica(Context c, String chiave, String versione, int a, float rate, boolean dolce,
-                                EsitoRiprendi esito) {
-        salvaVelocita(c, rate);
-        new Handler(Looper.getMainLooper()).post(() -> {
+                                long numero, EsitoRiprendi esito) {
+        COMANDI.post(() -> {
+            segnaPasso(numero);
+            salvaVelocita(c, rate);
             boolean serve = true;
             try {
                 ReadingService s = instance;
@@ -214,8 +236,10 @@ public class ReadingService extends MediaBrowserServiceCompat {
     /** Pausa dal JS, qualunque libro si stia leggendo: ⏸ ferma la voce che si sente. A
      *  servizio spento è un no-op, salvo un play appena mandato. */
     static void pausaStatica() {
-        ReadingService s = instance;
-        if (s != null) s.main.post(() -> {
+        COMANDI.post(() -> {
+            ReadingService s = instance;
+            qFermo = qNuova; // anche fra onCreate e il primo onStartCommand
+            if (s == null) return;
             s.caricamento++; // anche un libro che si sta ricaricando dal disco
             s.inRipresa = false;
             /* servizio vivo ma senza libro e fermo (nato a freddo da Auto/SystemUI):
@@ -223,7 +247,6 @@ public class ReadingService extends MediaBrowserServiceCompat {
             if (!s.regia.haLibro() && !s.regia.suona() && !s.regia.attesaFocus()) return;
             s.pausa();
         });
-        else synchronized (ReadingService.class) { qFermo = qNuova; } // play e pausa prima che nascesse
     }
 
     /** Chiave del libro caricato nel servizio (vuota se nessuno): accompagna ogni evento verso il JS. */
@@ -253,17 +276,19 @@ public class ReadingService extends MediaBrowserServiceCompat {
      *  che il servizio ha in mano; altrimenti chiave dice quale ha. */
     interface EsitoSalto { void dico(boolean ok, String chiave); }
 
-    static void saltaStatica(Context c, int a, float nuovoRate, boolean leggi, String chiaveReq, EsitoSalto esito) {
+    static void saltaStatica(Context c, int a, float nuovoRate, boolean leggi, String chiaveReq, long numero, EsitoSalto esito) {
         final String ch = chiaveReq != null ? chiaveReq : "";
         final Context app = c.getApplicationContext() != null ? c.getApplicationContext() : c;
-        salvaVelocita(app, nuovoRate); // la velocità è di chi ascolta, non del libro
-        new Handler(Looper.getMainLooper()).post(() -> {
+        COMANDI.post(() -> {
+            segnaPasso(numero);
+            salvaVelocita(app, nuovoRate); // la velocità è di chi ascolta, non del libro
             boolean ok = false;
             try {
                 /* un play appena consegnato e non ancora preso in carico: il salto lo ritocca */
                 synchronized (ReadingService.class) {
                     if (qNuova && !ch.isEmpty() && ch.equals(qChiave)) {
                         if (a >= 0) qDa = a;
+                        if (leggi) qFermo = false;
                         if (nuovoRate > 0) qRate = nuovoRate;
                         ok = true;
                     }
@@ -295,7 +320,14 @@ public class ReadingService extends MediaBrowserServiceCompat {
      *  altrimenti (spento o nato a freddo senza libro), dal segnalibro salvato. */
     static int[] posizione(Context c, String[] chiaveOut) {
         ReadingService s = instance;
-        int t = s != null ? (int) (s.regia.timerResto() / 1000) : 0;
+        int t = (int) (timerCorrente().resto(SystemClock.elapsedRealtime()) / 1000);
+        synchronized (ReadingService.class) {
+            if (qNuova) {
+                // Il passo è già quello del play. Non associargli il segno del libro precedente.
+                chiaveOut[0] = qChiave != null ? qChiave : "";
+                return new int[]{ Math.max(0, Math.min(qDa, qFrasi.size() - 1)), 0, t };
+            }
+        }
         if (s != null && s.regia.haLibro()) {
             chiaveOut[0] = s.chiave != null ? s.chiave : "";
             return new int[]{ s.regia.pos(), s.regia.suona() ? 1 : 0, t };
@@ -306,39 +338,26 @@ public class ReadingService extends MediaBrowserServiceCompat {
             return new int[]{ p.getInt("pos", -1), 0, t };
         } catch (Throwable ignored) {
             chiaveOut[0] = "";
-            return new int[]{ -1, 0, 0 };
+            return new int[]{ -1, 0, t };
         }
     }
 
-    /** Timer di spegnimento: fra "minuti" mette in pausa da solo (0 = annulla).
-     *  Col servizio non ancora nato (play a freddo) la scadenza resta in attesa
-     *  e la consuma sincronizza(). */
-    static void timerStatico(double minuti) {
+    /** Anche senza servizio getPos vede il timer. Sul thread principale il passaggio
+     *  alla Regia in onCreate è indivisibile, anche se il primo play arriva da Auto. */
+    static Regole.Timer timerCorrente() {
         ReadingService s = instance;
-        if (s != null) {
-            synchronized (ReadingService.class) { qTimerFine = 0; qTimerCapitolo = false; }
-            s.main.post(() -> s.regia.timer((long) (minuti * 60_000L)));
-            return;
-        }
-        long ms = (long) (minuti * 60_000L);
-        synchronized (ReadingService.class) {
-            qTimerFine = ms > 0 ? SystemClock.elapsedRealtime() + ms : 0;
-            qTimerCapitolo = false;
-        }
-        ReadingService s2 = instance; // nato nel frattempo? consuma subito
-        if (s2 != null) s2.main.post(s2::consumaTimerPendente);
+        return s != null ? s.regia.timer() : pendente;
     }
 
-    /** Timer «Fine del capitolo»: vale finché non ferma la lettura o non arriva un altro timer. */
-    static void timerCapitoloStatico() {
-        synchronized (ReadingService.class) { qTimerFine = 0; qTimerCapitolo = true; }
+    static void timerStatico(Context c, double minuti, boolean capitolo) {
+        Regole.Timer t = capitolo ? Regole.Timer.CAPITOLO
+            : timerCorrente().richiesta(Math.round(minuti * 60_000L), SystemClock.elapsedRealtime());
+        // Un timer scelto o disdetto esplicitamente sostituisce la proposta precedente.
+        try { c.getSharedPreferences("lettura", MODE_PRIVATE).edit().remove("timerQuando").apply(); }
+        catch (Throwable ignored) { }
         ReadingService s = instance;
-        if (s != null) s.main.post(s::consumaTimerPendente);
-    }
-
-    static boolean timerCapitolo() {
-        ReadingService s = instance;
-        return s != null && s.regia.fineCapitolo();
+        if (s == null) pendente = t;
+        else s.regia.impostaTimer(t);
     }
 
     /** Salva la voce scelta e, se il servizio è vivo, la applica subito. */
@@ -378,9 +397,12 @@ public class ReadingService extends MediaBrowserServiceCompat {
 
     /** Stop dal mini-lettore o dal JS: pausa, segnalibro salvato, servizio e notifica chiusi. */
     static void fermaStatica() {
-        ReadingService s = instance;
-        if (s != null) s.main.post(s::fermaTutto);
-        else synchronized (ReadingService.class) { qFermo = qNuova; }
+        COMANDI.post(() -> {
+            ReadingService s = instance;
+            qFermo = qNuova;
+            if (s != null) s.fermaTutto();
+            else pendente = Regole.Timer.SPENTO;
+        });
     }
 
     /** Secondi di ascolto della sessione in corso (0 se fermo): per stats() del plugin. */
@@ -403,7 +425,9 @@ public class ReadingService extends MediaBrowserServiceCompat {
             @Override public void tra(Runnable r, long ms) { main.postDelayed(r, ms); }
             @Override public void togli(Runnable r) { main.removeCallbacks(r); }
         }, casa);
+        regia.impostaTimer(pendente);
         instance = this; // solo ora: il plugin può usare regia appena vede instance
+        pendente = Regole.Timer.SPENTO;
         try {
             if (Build.VERSION.SDK_INT >= 26) {
                 NotificationChannel ch = new NotificationChannel(
@@ -553,6 +577,20 @@ public class ReadingService extends MediaBrowserServiceCompat {
             else LetturaServicePlugin.emit(azione, i, suona);
         }
         @Override public void aggiorna() { refresh(); }
+        @Override public void timerFinito(Regole.Timer quale) {
+            try {
+                // L'evento può perdersi con la pagina. Conta la vera pausa, non la sveglia.
+                getSharedPreferences("lettura", MODE_PRIVATE).edit()
+                    .putLong("timerQuando", System.currentTimeMillis())
+                    .putLong("timerDurata", quale.durata)
+                    .putBoolean("timerCapitolo", quale.capitolo).apply();
+            } catch (Throwable ignored) { }
+        }
+        @Override public void rinnova() {
+            try { // senza conteggio dei riferimenti: una sola release basta anche dopo i rinnovi
+                if (!distrutto && wakeLock != null) wakeLock.acquire(6 * 60 * 60_000L);
+            } catch (Throwable ignored) { }
+        }
         @Override public void frase(int pos) {
             try {
                 versaStat();
@@ -584,26 +622,6 @@ public class ReadingService extends MediaBrowserServiceCompat {
             } catch (Throwable ignored) { }
         }
     };
-
-    /** Timer chiesto dal JS prima che il servizio nascesse: valido solo se non ancora scaduto. */
-    private void consumaTimerPendente() {
-        try {
-            if (distrutto) return;
-            long fine;
-            boolean cap;
-            synchronized (ReadingService.class) {
-                fine = qTimerFine;
-                qTimerFine = 0;
-                cap = qTimerCapitolo;
-                qTimerCapitolo = false;
-            }
-            if (cap) { regia.timerCapitolo(); return; }
-            if (fine <= 0) return;
-            long resto = fine - SystemClock.elapsedRealtime();
-            if (resto <= 0) return; // già scaduto: ignorato
-            regia.timerFinoA(fine);
-        } catch (Throwable ignored) { }
-    }
 
     private void sincronizza() {
         if (distrutto) return;
@@ -654,7 +672,6 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 copertinaCercata = true;
                 viaCopertina = true;
             }
-            consumaTimerPendente(); // timer chiesto a servizio ancora freddo
             if (nuova) {
                 caricamento++;
                 inRipresa = false;
@@ -664,8 +681,10 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 } catch (Throwable ignored) { }
                 salvaLibroSuDisco(regia.frasi(), pagine, pause, regia.rate(), title, numPages, chiave,
                     versione, capTitoli, capFrasi, capPagine, copertinaBytes, viaCopertina, capoversi);
-                if (fermo) salva();
-                else regia.avviaNuovo(dolce);
+                if (fermo) {
+                    salva();
+                    casa.evento("stato", regia.pos(), false);
+                } else regia.avviaNuovo(dolce);
             }
         } catch (Throwable ignored) { }
         refresh();
@@ -1332,10 +1351,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
             try { getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, n); } catch (Throwable ignored) { }
         }
         try { // CPU sveglia solo mentre legge davvero, o mentre ricarica il libro per leggerlo
-            if (wakeLock != null) {
-                if (playing) wakeLock.acquire(6 * 60 * 60 * 1000L);
-                else if (!inRipresa && wakeLock.isHeld()) wakeLock.release();
-            }
+            if (!playing && !inRipresa && wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         } catch (Throwable ignored) { }
         if (!playing && !regia.attesaFocus()) lasciaFocus(); // in attesa resta prenotato: è il GAIN a risvegliarci
     }

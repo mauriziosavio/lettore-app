@@ -12,6 +12,49 @@ import java.util.List;
 /** Il comportamento di fondo della lettura: avanzare, fermarsi, saltare, riprovare. */
 public class RegiaTest extends BancoDiProva {
 
+    @Test public void n3_libroVuotoNonApreUnaSessioneMuta() {
+        leggi(frasi(0), 0);
+        assertFalse(regia.haLibro());
+        assertFalse(regia.suona());
+        assertFalse(casa.statAperta);
+        assertTrue(casa.mosse.isEmpty());
+    }
+
+    @Test public void n3_seIlSegnoSuperaLaFineSiLeggeLUltimaFrase() {
+        List<String> f = frasi(3);
+        leggi(f, Integer.MAX_VALUE);
+        assertEquals(2, casa.segnalibro);
+        orologio.avanza(60_000);
+        assertEquals(f.subList(2, 3), motore.testiSentiti());
+        assertTrue(regia.finito());
+    }
+
+    @Test public void f8_ilSaltoDaFermoConfermaSubitoLaNuovaPosizione() {
+        leggi(frasi(6), 1);
+        regia.pausa();
+        regia.salta(4, 0, false);
+        assertEquals("stato:4:false", casa.eventi.get(casa.eventi.size() - 1));
+        assertEquals(4, casa.segnalibro);
+        assertFalse(regia.suona());
+    }
+
+    @Test public void n14_ottoOreSenzaCambiarePagina() {
+        leggi(frasi(12_000), 0);
+        orologio.avanza(8 * 3_600_000L);
+        assertTrue(regia.suona());
+        assertTrue(casa.rinnovi >= 3);
+        regia.pausa();
+        int n = casa.rinnovi;
+        orologio.avanza(8 * 3_600_000L);
+        assertEquals(n, casa.rinnovi);
+        regia.riprendi(-1, 0);
+        assertTrue(casa.rinnovi > n);
+        regia.chiudi();
+        n = casa.rinnovi;
+        orologio.avanza(8 * 3_600_000L);
+        assertEquals(n, casa.rinnovi);
+    }
+
     @Test public void leggeTuttoInOrdineEFinisce() {
         List<String> f = frasi(4);
         leggi(f, 0);

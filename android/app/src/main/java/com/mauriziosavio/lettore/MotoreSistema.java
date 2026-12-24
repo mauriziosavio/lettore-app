@@ -26,6 +26,7 @@ final class MotoreSistema implements MotoreVoce {
     private volatile String inUso = "";
     private boolean italiano = true;
     private boolean generativa = false; // la voce in uso è una delle nuove di Google
+    private boolean soloClassica = false; // vale anche mentre il TTS si sta ancora legando
     private String ripiego = ""; // voce di riserva in uso perché la scelta non parla
     private boolean finito = false; // servizio distrutto: non si crea più nulla
     private boolean mancata = false; // la voce scelta non si è potuta impostare: si riprova alla prossima partenza
@@ -56,8 +57,14 @@ final class MotoreSistema implements MotoreVoce {
                     if (ascolto != null) ascolto.suPronto(false);
                     return;
                 }
+                usaVoce();
+                if (soloClassica && inUso.isEmpty()) {
+                    // In mancanza di una classica non lasciar parlare la generativa predefinita.
+                    chiudi();
+                    if (ascolto != null) ascolto.suPronto(false);
+                    return;
+                }
                 try {
-                    usaVoce();
                     mio.setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
@@ -146,6 +153,7 @@ final class MotoreSistema implements MotoreVoce {
 
     @Override
     public void applicaVoce() {
+        soloClassica = false;
         ripiego = "";
         usaVoce();
     }
@@ -160,6 +168,10 @@ final class MotoreSistema implements MotoreVoce {
             if (tts == null) return;
             int l = tts.setLanguage(Locale.ITALIAN);
             italiano = l != TextToSpeech.LANG_MISSING_DATA && l != TextToSpeech.LANG_NOT_SUPPORTED; // base di partenza, anche se l'elenco delle voci è vuoto
+            if (soloClassica) {
+                scegliClassica(null); // l'elenco può essere cambiato mentre il motore era chiuso
+                return;
+            }
             if (!ripiego.isEmpty() && imposta(ripiego)) return;
             String scelta = scelta(contesto);
             if (!scelta.isEmpty() && imposta(scelta)) return;
@@ -232,7 +244,22 @@ final class MotoreSistema implements MotoreVoce {
                 Voice v = tts.getVoice();
                 if (v != null) muta = v.getName();
             }
-            Voci.Voce altra = Voci.ripiego(elenco(tts), muta);
+            return scegliClassica(muta);
+        } catch (Throwable t) { return false; }
+    }
+
+    @Override
+    public boolean ripiegaClassica() {
+        if (finito) return false;
+        // Il doppio chiude il TTS quando passa alla neurale: spesso qui non esiste ancora.
+        if (pronto() && !scegliClassica(null)) return false;
+        soloClassica = true;
+        return true;
+    }
+
+    private boolean scegliClassica(String esclusa) {
+        try {
+            Voci.Voce altra = Voci.ripiego(elenco(tts), esclusa);
             if (altra == null || !imposta(altra.nome)) return false;
             ripiego = altra.nome; // vale anche se il motore viene ricreato
             return true;

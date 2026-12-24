@@ -15,6 +15,21 @@ public class InterruzioniTest extends BancoDiProva {
         "Il vecchio aprì la porta, guardò la strada deserta, e tornò a sedersi accanto al fuoco.",
         "Nessuno venne a cercarlo quella notte.", "E nemmeno la notte dopo.");
 
+    @Test public void n7_laParolaPrimaDelRipiegoNonValePerLaFraseNuova() {
+        motore.diceParole = true;
+        motore.generativa = true;
+        motore.copione = t -> t.equals(F.get(1)) && motore.delicata()
+            ? MotoreFinto.Sorte.ERRORE : MotoreFinto.Sorte.NORMALE;
+        leggi(F, 0);
+        orologio.avanza(51 + durata(F.get(0)) + PAUSA + 50);
+        assertEquals(1, regia.pos());
+        assertEquals("riserva", motore.voce);
+        regia.focusSospeso(); // la seconda frase non è ancora partita
+        regia.focusTornato();
+        orologio.avanza(60_000);
+        assertEquals(F, motore.testiSentiti());
+    }
+
     @Test public void n22_dopoIlNavigatoreSiRiprendeDallUltimaVirgola() {
         motore.diceParole = true;
         leggi(F, 0);
