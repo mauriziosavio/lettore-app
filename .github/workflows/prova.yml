@@ -100,7 +100,7 @@ jobs:
       - name: Compila
         run: |
           npm ci && npx cap sync android
-          cd android && chmod +x gradlew && ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --stacktrace
+          cd android && chmod +x gradlew && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
 
       - name: Accelerazione dell'emulatore
         run: |

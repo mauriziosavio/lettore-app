@@ -134,6 +134,7 @@ public class VoceVeraTest {
             Log.i(T, "«" + frasi[i] + "» " + ms + " ms");
             assertTrue(frasi[i] + " " + ms + " ms", ms > frasi[i].length() * 30L && ms < 1500 + frasi[i].length() * 400L);
         }
+        Log.i(T, "memoria col modello: " + android.os.Debug.getPss() / 1024 + " MB");
         double rms = Math.sqrt(spia[0].energia / spia[0].scritti);
         Log.i(T, "volume medio " + rms + " su " + spia[0].scritti + " campioni");
         assertTrue("muta: " + rms, rms > 500);
