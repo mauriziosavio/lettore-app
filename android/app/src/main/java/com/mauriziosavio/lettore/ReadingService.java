@@ -84,6 +84,8 @@ public class ReadingService extends MediaBrowserServiceCompat {
     private static List<String> qCapT;
     private static int[] qCapI;
     private static int[] qCapP;
+    private static int[] qCapoversi;
+    private static boolean qDolce = false; // il play è un ▶ dell'utente: vale la ripresa morbida
     private static byte[] qCopertina;
     private static boolean qNuova = false;
     /* timer chiesto dal JS mentre il servizio non era ancora nato (play a freddo):
@@ -111,6 +113,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
 
     private int[] pagine;
     private int[] pause;
+    private int[] capoversi;
     private int numPages = 0;
     private volatile String chiave = "";
     private volatile String versione = "";
@@ -153,7 +156,8 @@ public class ReadingService extends MediaBrowserServiceCompat {
 
     static void caricaCoda(Context c, List<String> frasi, int[] pagine, int[] pause,
                            int da, float rate, String titolo, int numPages, String chiave,
-                           String versione, List<String> capT, int[] capI, int[] capP, byte[] copertina) {
+                           String versione, List<String> capT, int[] capI, int[] capP, byte[] copertina,
+                           int[] capoversi, boolean dolce) {
         salvaVelocita(c, rate);
         try {
             synchronized (ReadingService.class) {
@@ -161,6 +165,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 qRate = rate; qTitolo = titolo; qNumPages = numPages; qChiave = chiave;
                 qCapT = capT; qCapI = capI; qCapP = capP; qCopertina = copertina;
                 qVersione = versione != null ? versione : "";
+                qCapoversi = capoversi; qDolce = dolce;
                 qFermo = false;
                 qNuova = true;
             }
@@ -184,7 +189,8 @@ public class ReadingService extends MediaBrowserServiceCompat {
     interface EsitoRiprendi { void dico(boolean serve); }
 
     /** ▶ senza riconsegnare il libro, se è già in mano al servizio nella stessa versione. */
-    static void riprendiStatica(Context c, String chiave, String versione, int a, float rate, EsitoRiprendi esito) {
+    static void riprendiStatica(Context c, String chiave, String versione, int a, float rate, boolean dolce,
+                                EsitoRiprendi esito) {
         salvaVelocita(c, rate);
         new Handler(Looper.getMainLooper()).post(() -> {
             boolean serve = true;
@@ -193,7 +199,9 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 if (s != null && !s.distrutto && s.regia.haLibro()
                         && Regole.giaInMano(chiave, versione, s.chiave, s.versione)) {
                     avvia(c);
-                    s.regia.salta(Regole.daDove(a, true, s.regia.finito(), s.regia.pos()), rate, true);
+                    int da = Regole.daDove(a, true, s.regia.finito(), s.regia.pos());
+                    if (dolce) s.regia.riprendi(da, rate);
+                    else s.regia.salta(da, rate, true);
                     serve = false;
                 }
             } catch (Throwable ignored) { }
@@ -234,7 +242,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
             c.getSharedPreferences("segnalibri", MODE_PRIVATE).edit().putInt(chiaveReq, a).apply();
             if (!chiaveReq.equals(p.getString("chiave", ""))) return; // libro diverso
             SharedPreferences.Editor e = p.edit().putInt("pos", a).putBoolean("playing", false);
-            if (a != p.getInt("pos", -1)) e.putBoolean("finito", false);
+            if (a != p.getInt("pos", -1)) e.putBoolean("finito", false).putLong("fermo", 0);
             e.apply();
         } catch (Throwable ignored) { }
     }
@@ -585,15 +593,17 @@ public class ReadingService extends MediaBrowserServiceCompat {
             String chiavePrima = chiave;
             boolean eraFinito = regia.finito();
             int posEra = regia.pos();
+            long fermoEra = regia.fermoMs();
             if (!regia.haLibro()) { // servizio nato a freddo: copertina, segnalibro e "finito" sono quelli salvati
                 try {
                     SharedPreferences p = getSharedPreferences("lettura", MODE_PRIVATE);
                     chiavePrima = p.getString("chiave", "");
                     eraFinito = p.getBoolean("finito", false);
                     posEra = p.getInt("pos", -1);
+                    fermoEra = fermoSalvato(p);
                 } catch (Throwable ignored) { }
             }
-            boolean senzaCopertina = false, fermo = false;
+            boolean senzaCopertina = false, fermo = false, dolce = false;
             boolean viaCopertina = false;
             synchronized (ReadingService.class) {
                 nuova = qNuova;
@@ -609,6 +619,9 @@ public class ReadingService extends MediaBrowserServiceCompat {
                     chiave = qChiave != null ? qChiave : "";
                     capTitoli = qCapT; capFrasi = qCapI; capPagine = qCapP;
                     regia.capitoli(capFrasi);
+                    capoversi = qCapoversi;
+                    dolce = qDolce;
+                    regia.capoversi(capoversi, stesso && qDa == posEra ? fermoEra : -1);
                     if (qCopertina != null) copertinaBytes = qCopertina;
                     else senzaCopertina = true;
                     qNuova = false;
@@ -631,9 +644,9 @@ public class ReadingService extends MediaBrowserServiceCompat {
                         android.graphics.BitmapFactory.decodeByteArray(copertinaBytes, 0, copertinaBytes.length);
                 } catch (Throwable ignored) { }
                 salvaLibroSuDisco(regia.frasi(), pagine, pause, regia.rate(), title, numPages, chiave,
-                    versione, capTitoli, capFrasi, capPagine, copertinaBytes, viaCopertina);
+                    versione, capTitoli, capFrasi, capPagine, copertinaBytes, viaCopertina, capoversi);
                 if (fermo) salva();
-                else regia.avviaNuovo();
+                else regia.avviaNuovo(dolce);
             }
         } catch (Throwable ignored) { }
         refresh();
@@ -674,7 +687,8 @@ public class ReadingService extends MediaBrowserServiceCompat {
     private void saltaA(int a, int pg) {
         if (pg > 0) a = Regole.frasePerPagina(pagine, numPages, pg);
         ricordaDovEro(a, regia.pos());
-        regia.salta(a, 0, true);
+        if (a < 0) regia.riprendi(-1, 0); // ▶ e basta, da notifica, cuffie o auto
+        else regia.salta(a, 0, true);
     }
 
     /** Prima di un salto da Auto (capitolo, pagina, voce capita male): il catalogo offre
@@ -738,6 +752,9 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 org.json.JSONArray jpa = o.optJSONArray("pause");
                 final int[] nu = new int[jpa != null ? jpa.length() : 0];
                 for (int i = 0; i < nu.length; i++) nu[i] = jpa.getInt(i);
+                org.json.JSONArray jcv = o.optJSONArray("capoversi"); // manca nei libri salvati prima
+                final int[] ncv = jcv != null ? new int[jcv.length()] : null;
+                for (int i = 0; ncv != null && i < ncv.length; i++) ncv[i] = jcv.getInt(i);
                 final float r = (float) o.optDouble("rate", 1.0);
                 final String t = o.optString("titolo", "Lettore");
                 final int npg = o.optInt("numPages", 0);
@@ -771,8 +788,10 @@ public class ReadingService extends MediaBrowserServiceCompat {
                     regia.carica(nf, nu, Math.max(0, Math.min(nf.size() - 1, p)),
                         Regole.velocita(pr.getFloat("rate", 0), r));
                     if (!ct.isEmpty()) regia.capitoli(ci);
+                    capoversi = ncv;
+                    regia.capoversi(ncv, daSegno && ch.equals(chPrefs) ? fermoSalvato(pr) : -1);
                     if (daSegno && ch.equals(chPrefs) && pr.getBoolean("finito", false)) regia.segnaFinito();
-                    regia.salta(-1, 0, true);
+                    regia.riprendi(-1, 0);
                 });
             } catch (Throwable t) { main.post(() -> nienteDaRiprendere(mia)); } // file rovinato
         }).start();
@@ -784,11 +803,12 @@ public class ReadingService extends MediaBrowserServiceCompat {
                                    final float r, final String t, final int np, final String ch,
                                    final String ve,
                                    final List<String> ct, final int[] ci, final int[] cp,
-                                   final byte[] cop, final boolean viaCopertina) {
+                                   final byte[] cop, final boolean viaCopertina, final int[] cv) {
         final java.io.File dir = getFilesDir();
         final Context app = getApplicationContext();
         final int mia = GEN_SALVA.incrementAndGet();
-        final long imp = Regole.impronta(f, pg, pa, ct, ci, cp, cop, ch, ve, t, String.valueOf(np));
+        final long imp = Regole.impronta(f, pg, pa, ct, ci, cp, cop, ch, ve, t, String.valueOf(np),
+            String.valueOf(java.util.Arrays.hashCode(cv)));
         if (imp == suDisco) return; // pausa e ripresa: sul disco c'è già (la velocità sta nelle prefs)
         try { SCRITTORE.execute(() -> {
             /* la cancellazione della copertina del libro precedente non va persa anche
@@ -826,6 +846,11 @@ public class ReadingService extends MediaBrowserServiceCompat {
                     ac.put(x);
                 }
                 o.put("frasi", af); o.put("pagine", apg); o.put("pause", apa);
+                if (cv != null) {
+                    org.json.JSONArray acv = new org.json.JSONArray();
+                    for (int x : cv) acv.put(x);
+                    o.put("capoversi", acv);
+                }
                 o.put("capitoli", ac);
                 o.put("rate", r); o.put("titolo", t); o.put("numPages", np); o.put("chiave", ch); o.put("versione", ve);
                 try { // copia leggera per il catalogo di Auto a servizio freddo
@@ -978,13 +1003,22 @@ public class ReadingService extends MediaBrowserServiceCompat {
         result.sendResult(items);
     }
 
+    /** Da quanti ms la lettura salvata è ferma (-1 = non si sa): a servizio morto vale
+     *  l'orologio del calendario. */
+    private static long fermoSalvato(SharedPreferences p) {
+        long q = p.getLong("fermo", 0);
+        return q > 0 ? Math.max(0, System.currentTimeMillis() - q) : -1;
+    }
+
     private void salva() {
         /* senza libro in memoria (servizio nato a freddo da Auto) scriverebbe pos 0
            e chiave vuota sopra il segnalibro buono: lascia stare */
         if (!regia.haLibro()) return;
         try {
+            long fermo = regia.fermoMs();
             getSharedPreferences("lettura", MODE_PRIVATE).edit()
                 .putInt("pos", regia.pos())
+                .putLong("fermo", fermo < 0 ? 0 : System.currentTimeMillis() - fermo)
                 .putString("chiave", chiave)
                 .putBoolean("playing", regia.suona())
                 .putBoolean("finito", regia.finito())

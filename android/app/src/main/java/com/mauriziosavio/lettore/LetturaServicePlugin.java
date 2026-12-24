@@ -225,7 +225,9 @@ public class LetturaServicePlugin extends Plugin {
         } catch (Throwable ignored) { }
     }
 
-    /** Consegna l'intero libro al motore nativo e avvia la lettura da "da". */
+    /** Consegna l'intero libro al motore nativo e avvia la lettura da "da". dolce:true = è un ▶
+     *  dell'utente: se "da" è dove si era fermato da più di dieci minuti si riparte dalla frase
+     *  prima, mai oltre l'inizio del capoverso (capoversi = prima frase di ognuno). */
     @PluginMethod
     public void play(PluginCall call) {
         fermaAnteprima();
@@ -248,6 +250,9 @@ public class LetturaServicePlugin extends Plugin {
             for (int i = 0; i < pagine.length; i++) pagine[i] = pg.getInt(i);
             int[] pause = new int[pa != null ? pa.length() : 0];
             for (int i = 0; i < pause.length; i++) pause[i] = pa.getInt(i);
+            JSArray cv = call.getArray("capoversi"); // prima frase di ogni capoverso
+            int[] capoversi = cv != null ? new int[cv.length()] : null;
+            for (int i = 0; capoversi != null && i < capoversi.length; i++) capoversi[i] = cv.getInt(i);
             // capitoli per l'indice sfogliabile di Android Auto: [{i, t, p}]
             List<String> capT = new ArrayList<>();
             int[] capI = new int[0], capP = new int[0];
@@ -281,12 +286,13 @@ public class LetturaServicePlugin extends Plugin {
                 call.getInt("numPages", 0),
                 call.getString("chiave", ""),
                 call.getString("versione", ""),
-                capT, capI, capP, copertina);
+                capT, capI, capP, copertina, capoversi,
+                Boolean.TRUE.equals(call.getBoolean("dolce", false)));
         } catch (Throwable ignored) { }
         call.resolve();
     }
 
-    /** ▶ leggero: {chiave, versione, a, rate} → {serve}. Se il servizio ha già in mano quel
+    /** ▶ leggero: {chiave, versione, a, rate, dolce} → {serve} (dolce: vedi play). Se il servizio ha già in mano quel
      *  libro in quella versione riparte subito dalla frase a, senza che tutto il testo
      *  ripassi dal ponte (serve=false); altrimenti serve=true e il JS manda play(), con lo
      *  stesso campo "versione". */
@@ -294,7 +300,8 @@ public class LetturaServicePlugin extends Plugin {
     public void riprendi(PluginCall call) {
         try {
             ReadingService.riprendiStatica(getContext(), call.getString("chiave", ""), call.getString("versione", ""),
-                call.getInt("a", -1), call.getDouble("rate", 0.0).floatValue(), serve -> {
+                call.getInt("a", -1), call.getDouble("rate", 0.0).floatValue(),
+                Boolean.TRUE.equals(call.getBoolean("dolce", false)), serve -> {
                     JSObject o = new JSObject();
                     o.put("serve", serve);
                     call.resolve(o);

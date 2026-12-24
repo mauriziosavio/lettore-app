@@ -98,6 +98,8 @@ final class Regia implements MotoreVoce.Ascolto {
     private volatile long fineTimer = 0;
     private volatile boolean fineCapitolo = false; // fermarsi alla fine del capitolo in cui si è
     private int[] capitoli = new int[0]; // prima frase di ogni capitolo, in ordine
+    private int[] capoversi = null;       // prima frase di ogni capoverso (null = non si sa)
+    private long fermoA = 0;             // quando ci si è fermati su pos (0 = non si sa, o ci si è spostati)
     private boolean daFermare = false;   // i minuti sono scaduti: si finisce il periodo e basta
     private int fermaEntro = 0;          // ma non oltre questa frase (periodi spezzati in tanti pezzi)
     private boolean chiusa = false;
@@ -177,7 +179,19 @@ final class Regia implements MotoreVoce.Ascolto {
         finito = false;
         daFermare = false;
         capitoli = new int[0];
+        capoversi = null;
+        fermoA = 0;
     }
+
+    /** Dove cominciano i capoversi del libro appena caricato, e da quanti ms era fermo lì
+     *  (-1 = non si sa): servono alla ripresa morbida. */
+    void capoversi(int[] inizi, long fermoDa) {
+        capoversi = inizi;
+        fermoA = fermoDa < 0 ? 0 : orologio.adesso() - fermoDa;
+    }
+
+    /** Da quanti ms la lettura è ferma su questa frase; 0 mentre legge, -1 se non si sa. */
+    long fermoMs() { return suona ? 0 : fermoA == 0 ? -1 : Math.max(0, orologio.adesso() - fermoA); }
 
     /** Dove cominciano i capitoli del libro appena caricato. */
     void capitoli(int[] inizi) { capitoli = inizi != null ? inizi : new int[0]; }
@@ -186,11 +200,22 @@ final class Regia implements MotoreVoce.Ascolto {
     void segnaFinito() { finito = true; }
 
     /** Play con un libro appena consegnato: si riparte puliti. */
-    void avviaNuovo() {
+    void avviaNuovo() { avviaNuovo(false); }
+
+    /** dolce = ▶ dell'utente: dopo una pausa lunga si riparte dalla frase prima. */
+    void avviaNuovo(boolean dolce) {
         if (chiusa) return;
+        if (dolce) pos = Regole.ripresa(pos, fermoMs(), capoversi);
         daCapo();
         casa.salva();
         parti();
+    }
+
+    /** ▶ dell'utente (app, notifica, cuffie, auto) sulla frase a, o dov'era con a<0: dopo una
+     *  pausa lunga si riparte dalla frase prima. Non per la voce che ritorna dopo una telefonata. */
+    void riprendi(int a, float r) {
+        if (!suona && !finito && haLibro() && (a < 0 || a == pos)) a = Regole.ripresa(pos, fermoMs(), capoversi);
+        salta(a, r, true);
     }
 
     /** a<0 = resta dov'è; r<=0 = invariata; leggi = avvia/continua la voce. */
@@ -217,7 +242,7 @@ final class Regia implements MotoreVoce.Ascolto {
         int prima = pos;
         if (a >= 0) pos = a;
         if (pos >= frasi.size()) pos = frasi.size() - 1;
-        if (pos != prima) finito = false;
+        if (pos != prima) { finito = false; fermoA = 0; }
     }
 
     /** Un play voluto dall'utente ridà fiducia a tutti: contatori da capo e, se era
@@ -287,6 +312,7 @@ final class Regia implements MotoreVoce.Ascolto {
 
     private void fermati() {
         zitto();
+        if (suona) fermoA = orologio.adesso(); // una seconda pausa non fa ripartire il conto
         suona = false;
         daFermare = false;
         casa.statFerma();

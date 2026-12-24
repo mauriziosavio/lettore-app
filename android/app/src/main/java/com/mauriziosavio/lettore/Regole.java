@@ -90,6 +90,16 @@ final class Regole {
     }
     static final long ATTESA_PASSO = 5 * 60_000L;
 
+    private static final long PAUSA_LUNGA = 10 * 60_000;
+
+    /** Ripresa morbida: dopo più di dieci minuti fermi su pos si riparte dalla frase prima, per
+     *  ritrovare il filo; mai oltre l'inizio del capoverso (e un titolo è un capoverso a sé).
+     *  capoversi = prima frase di ognuno, in ordine; null = non si sa, non si torna indietro. */
+    static int ripresa(int pos, long fermoMs, int[] capoversi) {
+        return fermoMs > PAUSA_LUNGA && pos > 0 && capoversi != null
+            && java.util.Arrays.binarySearch(capoversi, pos) < 0 ? pos - 1 : pos;
+    }
+
     /** Con la frase i finisce un capitolo? inizi = prima frase di ogni capitolo, in ordine.
      *  Un capitolo di una o due frasi sole («Parte prima», e subito sotto «Capitolo 1») non
      *  è una fine: stessa regola in fineCapitoloA della pagina. */
