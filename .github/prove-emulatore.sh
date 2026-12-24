@@ -13,5 +13,5 @@ adb exec-out run-as com.mauriziosavio.lettore cat files/prova.pcm > emulatore/pr
 grep -E "ProvaVoce" emulatore/logcat.txt
 grep -vE "INSTRUMENTATION_STATUS: (class|current|id|numtests)" emulatore/prove.txt | tail -60
 # am instrument esce sempre con 0: conta quello che dice
-grep -q "^OK (5 tests)" emulatore/prove.txt || { echo "PROVE FALLITE"; exit 1; }
+grep -q "^OK (11 tests)" emulatore/prove.txt || { echo "PROVE FALLITE"; exit 1; }
 ! grep -q "Process crashed\|INSTRUMENTATION_STATUS_CODE: -[34]" emulatore/prove.txt

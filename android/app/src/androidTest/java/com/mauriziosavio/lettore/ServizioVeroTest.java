@@ -1,0 +1,182 @@
+package com.mauriziosavio.lettore;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.SystemClock;
+import android.support.v4.media.MediaBrowserCompat;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PluginCall;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BooleanSupplier;
+
+/**
+ * Il servizio di lettura e il suo ponte, dalle porte vere: quelle che la JVM non apre.
+ * Nessuna prova ha bisogno che la voce parli.
+ */
+@RunWith(AndroidJUnit4.class)
+public class ServizioVeroTest {
+    private final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+    private final List<JSObject> eventi = new CopyOnWriteArrayList<>();
+    private LetturaServicePlugin ponte;
+
+    private static void sulPrincipale(Runnable r) {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(r);
+    }
+
+    private static void aspetta(String cosa, BooleanSupplier s) {
+        long fine = SystemClock.elapsedRealtime() + 30_000;
+        while (!s.getAsBoolean()) {
+            if (SystemClock.elapsedRealtime() > fine) throw new AssertionError("mai: " + cosa);
+            SystemClock.sleep(50);
+        }
+    }
+
+    private SharedPreferences prefs() { return c.getSharedPreferences("lettura", Context.MODE_PRIVATE); }
+
+    private static PluginCall chiamata(String dati) throws Exception {
+        return new PluginCall(null, "LetturaService", "1", "prova", new JSObject(dati)) {
+            @Override public void resolve(JSObject o) { }
+            @Override public void resolve() { }
+        };
+    }
+
+    /** Servizio spento, nessun timer, nessun libro finito di prima. */
+    private void pulisci() {
+        ReadingService.fermaStatica();
+        aspetta("il servizio spento", () -> !ReadingService.vivo());
+        sulPrincipale(() -> { });
+        prefs().edit().clear().commit();
+    }
+
+    @Before public void monta() {
+        pulisci();
+        sulPrincipale(() -> {
+            ponte = new LetturaServicePlugin() {
+                @Override public Context getContext() { return c; }
+                @Override protected void notifyListeners(String nome, JSObject o) { eventi.add(o); }
+            };
+            ponte.load();
+        });
+    }
+
+    @After public void smonta() {
+        sulPrincipale(() -> ponte.handleOnDestroy());
+        pulisci();
+    }
+
+    @Test public void unTimerSopravviveAlServizioSoloSfogliato() {
+        sulPrincipale(() -> ReadingService.timerStatico(c, 45, false, 0, () -> { }));
+        final MediaBrowserCompat[] auto = new MediaBrowserCompat[1];
+        sulPrincipale(() -> { // come Android Auto: si collega per sfogliare, e se ne va
+            auto[0] = new MediaBrowserCompat(c, new ComponentName(c, ReadingService.class),
+                new MediaBrowserCompat.ConnectionCallback(), null);
+            auto[0].connect();
+        });
+        aspetta("collegato", () -> {
+            boolean[] si = new boolean[1];
+            sulPrincipale(() -> si[0] = auto[0].isConnected());
+            return si[0] && ReadingService.vivo();
+        });
+        sulPrincipale(() -> auto[0].disconnect());
+        aspetta("il servizio distrutto", () -> !ReadingService.vivo());
+        assertEquals(45, ReadingService.timerCorrente().minuti(), 0);
+        assertTrue(ReadingService.timerCorrente().resto(SystemClock.elapsedRealtime()) > 44 * 60_000L);
+    }
+
+    @Test public void chiusaLActivityTimerEStatisticheNonSiPerdono() throws Exception {
+        PluginCall timer = chiamata("{\"minuti\":45}");
+        PluginCall stat = chiamata("{\"totale\":7200,\"libri\":3,\"oggi\":0}");
+        sulPrincipale(() -> { // nello stesso giro: niente di accodato ha ancora fatto in tempo a girare
+            ponte.timer(timer);
+            ponte.unisciStat(stat);
+            ponte.handleOnDestroy();
+        });
+        sulPrincipale(() -> { });
+        assertEquals(45, ReadingService.timerCorrente().minuti(), 0);
+        assertEquals(7200, prefs().getLong("statTot", 0));
+        assertEquals(3, prefs().getInt("statLibri", 0));
+    }
+
+    @Test public void unTimerRimessoInPariConservaLaScelta() throws Exception {
+        PluginCall timer = chiamata("{\"minuti\":35,\"di\":45}");
+        sulPrincipale(() -> ponte.timer(timer));
+        sulPrincipale(() -> { });
+        assertEquals(45, ReadingService.timerCorrente().minuti(), 0);
+        assertTrue(ReadingService.timerCorrente().resto(SystemClock.elapsedRealtime()) <= 35 * 60_000L);
+    }
+
+    @Test public void unSaltoRifiutatoNonCambiaLaVelocitaUnoAccettatoHaRisposta() {
+        prefs().edit().putFloat("rate", 1f).commit();
+        final Boolean[] ok = new Boolean[1];
+        sulPrincipale(() -> ReadingService.saltaStatica(c, 3, 2f, true, "altro", 7, (si, quale) -> ok[0] = si));
+        aspetta("la risposta", () -> ok[0] != null);
+        assertFalse(ok[0]);
+        assertEquals(1f, prefs().getFloat("rate", 0), 0);
+        ok[0] = null;
+        eventi.clear();
+        sulPrincipale(() -> ReadingService.saltaStatica(c, -1, 1.5f, false, "altro", 8, (si, quale) -> ok[0] = si));
+        aspetta("la risposta", () -> ok[0] != null);
+        assertTrue(ok[0]);
+        assertEquals(1.5f, prefs().getFloat("rate", 0), 0);
+        assertEquals(1, eventi.size());
+        assertEquals("stato", eventi.get(0).optString("azione"));
+        assertEquals("altro", eventi.get(0).optString("chiave"));
+        assertEquals(8, eventi.get(0).optLong("passo"));
+        assertFalse(eventi.get(0).optBoolean("playing", true));
+    }
+
+    @Test public void aFreddoPausaESaltoAllUltimaFraseNonRicomincianoIlLibro() {
+        prefs().edit().putString("chiave", "finito").putBoolean("finito", true).putInt("pos", 4).commit();
+        List<String> frasi = new ArrayList<>(Arrays.asList("Uno.", "Due.", "Tre.", "Quattro.", "Cinque."));
+        int[] pagine = {1, 1, 1, 1, 1}, pause = {100, 100, 100, 100, 100};
+        sulPrincipale(() -> { // play, ⏸ e salto arrivano prima che il servizio sia nato
+            ReadingService.caricaCoda(c, frasi, pagine, pause, 4, 1f, "Prova", 1, "finito", "1",
+                new ArrayList<>(), new int[0], new int[0], null, new int[]{0}, false);
+            ReadingService.pausaStatica();
+            ReadingService.saltaStatica(c, 4, 0f, false, "finito", 9, (si, quale) -> { });
+        });
+        aspetta("il libro in mano al servizio", () -> "finito".equals(ReadingService.chiaveCorrente()));
+        sulPrincipale(() -> { });
+        int[] p = ReadingService.posizione(c, new String[1]);
+        assertEquals(4, p[0]);
+        assertEquals(0, p[1]);
+    }
+
+    @Test public void lUltimaFraseDiOgniCapitoloArrivaFinoAlDisco() throws Exception {
+        PluginCall play = chiamata("{\"frasi\":[\"Uno.\",\"Due.\",\"Tre.\"],\"pagine\":[1,1,1],"
+            + "\"pause\":[100,100,100],\"capitoli\":[{\"i\":0,\"t\":\"Primo\",\"p\":1,\"f\":1}],"
+            + "\"chiave\":\"effe\",\"versione\":\"" + SystemClock.elapsedRealtime() + "\",\"titolo\":\"Prova\"}");
+        sulPrincipale(() -> {
+            ponte.play(play);
+            ReadingService.pausaStatica();
+        });
+        File libro = new File(c.getFilesDir(), "libro.json");
+        aspetta("l'ultima frase del capitolo nel libro salvato", () -> {
+            try {
+                String s = new String(Files.readAllBytes(libro.toPath()), StandardCharsets.UTF_8);
+                return s.contains("\"chiave\":\"effe\"") && s.contains("\"f\":1");
+            } catch (Exception e) { return false; }
+        });
+    }
+}
