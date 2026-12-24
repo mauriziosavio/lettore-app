@@ -28,6 +28,7 @@ public class MainActivity extends BridgeActivity {
         rinata = savedInstanceState != null;
         super.onCreate(savedInstanceState);
         rinata = false; // da qui in poi le richieste sono nuove
+        ApriCon.pulisci(this);
         /* Se il sistema uccide il renderer del WebView (libro enorme, memoria scarsa) senza
            nessuno che risponda "ci penso io" cade l'intero processo, voce compresa. La
            lettura è nativa e può continuare: la pagina si rifà quando l'app torna in vista. */
@@ -103,6 +104,7 @@ public class MainActivity extends BridgeActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         ascoltaRichiesta(intent);
+        if (!rinata) ApriCon.accogli(this, intent); // un libro da File, Gmail, WhatsApp…
     }
 
     /** «Ehi Google, leggi … su Lettore»: l'assistente può aprire l'app con la richiesta

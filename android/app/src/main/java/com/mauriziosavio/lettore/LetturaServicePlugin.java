@@ -23,10 +23,13 @@ import java.util.List;
 /**
  * Ponte JS ⇄ motore di lettura nativo.
  * JS → nativo: play(coda completa), riprendi, pause, salta, getPos, stop, timer, voci, setVoce,
- * vociNaturali, scaricaVoce, annullaScaricamento, dettagliVoci.
+ * vociNaturali, scaricaVoce, annullaScaricamento, dettagliVoci, fileInArrivo, fileRicevuto,
+ * salvaCopia, unisciStat.
  * Nativo → JS: evento "mediaAction" {azione: pos|stato|fine|parola|voceko|errore, i, playing, chiave}
  * e {azione: "anteprima", stato: "fine"|"errore", nome} quando finisce l'assaggio di una voce;
- * {azione: "scaricamento", id, stato, …} per le voci da scaricare (vedi vociNaturali).
+ * {azione: "scaricamento", id, stato, …} per le voci da scaricare (vedi vociNaturali);
+ * {azione: "timer", capitolo, i} quando il timer ferma la lettura; {azione: "file", id, stato, …}
+ * per un libro mandato da un'altra app (vedi fileInArrivo).
  */
 @CapacitorPlugin(name = "LetturaService")
 public class LetturaServicePlugin extends Plugin {
@@ -389,6 +392,23 @@ public class LetturaServicePlugin extends Plugin {
             o.put("oggi", 0); o.put("totale", 0); o.put("libri", 0);
         }
         call.resolve(o);
+    }
+
+    /** Il libro arrivato con «Apri con» o «Condividi», per la pagina che si apre adesso:
+     *  {id, stato:"copio"|"pronto"|"errore"|"nessuno", nome, tipo, size, percorso, motivo}. percorso
+     *  si legge con fetch(Capacitor.convertFileSrc(percorso)). motivo: "grande" | "spazio" | "permesso" |
+     *  "vuoto" | "sparito" | "lettura" | "niente". A pagina aperta lo stesso oggetto arriva con
+     *  l'evento {azione:"file", …} (copio: solo se la copia dura più di mezzo secondo). */
+    @PluginMethod
+    public void fileInArrivo(PluginCall call) {
+        call.resolve(ApriCon.stato());
+    }
+
+    /** {id}: la pagina l'ha preso, o ha mostrato il motivo; la copia provvisoria si butta. */
+    @PluginMethod
+    public void fileRicevuto(PluginCall call) {
+        try { ApriCon.ricevuto(call.getInt("id", 0)); } catch (Throwable ignored) { }
+        call.resolve();
     }
 
     /** Timer di spegnimento: {minuti} (anche frazionari); 0 = annulla. {fineCapitolo:true} = alla
