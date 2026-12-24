@@ -181,6 +181,17 @@
   #contPlay .ico{width:26px;height:26px} #contPlay .pl{margin-left:3px}
   #contPlay .pa{display:none} html.suona #contPlay .pl{display:none} html.suona #contPlay .pa{display:block}
 
+  /* il consiglio delle voci naturali: uno solo, finché non lo si usa o lo si toglie */
+  #vnConsiglio{
+    display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; margin:16px 0 0; padding:12px 10px 12px 16px;
+    border-radius:var(--r-l); background:var(--accent-soft);
+  }
+  #vnConsiglio[hidden]{display:none}
+  #vnConsiglio p{flex:1 1 11rem; min-width:0; margin:0; font-size:.84rem; line-height:1.4; color:var(--muted)}
+  #vnConsiglio p b{display:block; font-size:.98rem; color:var(--ink); font-weight:650}
+  #vnVai{border:0; border-radius:999px; min-height:44px; padding:0 16px; font-size:.9rem; font-weight:650; cursor:pointer; background:var(--accent); color:var(--accent-ink)}
+  #vnNo{margin-left:auto; border:0; background:none; color:var(--muted); width:44px; height:44px; font-size:1rem; cursor:pointer; border-radius:50%}
+
   #dropZone{
     border:1.5px dashed var(--line-2); border-radius:var(--r-l);
     background:var(--paper-2);
@@ -523,6 +534,27 @@
   .voceSc{display:flex; gap:8px}
   #voceProva{min-height:52px; flex:none}
   #voceNota{margin:10px 0 0}
+  /* voci naturali di Google (solo nell'app): una riga per voce, i pulsanti vanno a capo se serve */
+  #vn .nota{margin-bottom:12px}
+  #vnTit:focus{outline:none}
+  #vnLista{list-style:none; margin:0; padding:0; display:grid; gap:8px}
+  .vnRiga{
+    display:flex; align-items:center; flex-wrap:wrap; gap:8px 10px; position:relative; overflow:hidden;
+    padding:10px 10px 10px 14px; border-radius:var(--r-m); background:var(--chip);
+  }
+  .vnRiga.uso{box-shadow:inset 0 0 0 2px var(--accent)}
+  .vnTxt{flex:1 1 7.5rem; min-width:0; overflow-wrap:break-word}
+  .vnTxt b{display:block; font-size:.95rem; font-weight:600; line-height:1.3}
+  .vnTxt small{display:block; font-size:.8rem; line-height:1.4; color:var(--muted); margin-top:2px; font-variant-numeric:tabular-nums}
+  .vnRiga .chip{background:var(--paper-3); padding:0 14px; flex:none}
+  .vnRiga .chip.pr{background:var(--accent); color:var(--accent-ink)}
+  .vnRiga .chip[aria-disabled=true]{background:none; color:var(--accent); cursor:default; padding:0 8px}
+  .vnRiga .chip[hidden],#vnAz [hidden]{display:none}
+  .vnBar{position:absolute; left:0; bottom:0; height:3px; width:0; background:var(--accent)}
+  #vnAz{display:flex; flex-wrap:wrap; gap:8px; margin-top:10px}
+  #vnAz .chip{display:inline-flex; align-items:center; text-decoration:none}
+  #vnCopia{border:0; background:none; color:var(--muted); font-size:.84rem; min-height:44px; padding:0 4px; text-decoration:underline; text-underline-offset:3px; cursor:pointer}
+  #vnTesto{white-space:pre-wrap; overflow-wrap:anywhere; font-size:.72rem; line-height:1.45; color:var(--muted); user-select:text; -webkit-user-select:text}
   .azRiga{
     display:flex; align-items:center; gap:14px; width:100%; min-height:56px; padding:8px 14px;
     border:0; border-radius:var(--r-m); background:var(--chip); color:var(--ink); cursor:pointer; text-align:left;
@@ -742,6 +774,11 @@
         <p class="fmt">PDF · EPUB · DOCX · FB2 · TXT<span class="dzL">, anche di centinaia di pagine</span></p>
       </div>
     </div>
+    <div id="vnConsiglio" role="group" aria-labelledby="vnConsT" hidden>
+      <p><b id="vnConsT">Prova una voce più naturale</b>Sono le voci nuove di Google: si scaricano una volta sola.</p>
+      <button id="vnVai" type="button">Scegli la voce</button>
+      <button id="vnNo" type="button" aria-label="Togli questo consiglio"><span aria-hidden="true">✕</span></button>
+    </div>
     <div id="recenti">
       <h2>La tua libreria <span id="recConto"></span><button id="recMod" type="button">Togli un libro</button></h2>
       <div id="recList" role="list"></div>
@@ -829,6 +866,18 @@
           <button id="voceProva" class="chip" type="button" aria-label="Ascolta la voce scelta">Ascolta</button>
         </div>
         <p id="voceNota" class="nota" hidden></p>
+      </div>
+      <div id="vn" role="group" aria-labelledby="vnTit" hidden>
+        <div class="opzTit" id="vnTit" tabindex="-1">Voci naturali</div>
+        <p class="nota" id="vnNota"></p>
+        <ul id="vnLista" role="list"></ul>
+        <div id="vnAz">
+          <a id="vnStore" class="chip" href="https://play.google.com/store/apps/details?id=com.google.android.tts" target="_blank" rel="noopener" hidden>Apri il Play Store</a>
+          <button id="vnRiprova" class="chip" type="button" hidden>Riprova</button>
+          <button id="vnCopia" type="button">Copia dettagli</button>
+        </div>
+        <pre id="vnTesto" tabindex="0" hidden></pre>
+        <div id="vnDice" class="sr" role="status"></div>
       </div>
     </div>
   </div>
@@ -1099,8 +1148,9 @@ function consiglioVoci(){ // dove si installano voci migliori, in una riga
   if(/Windows/i.test(ua))return "Voci migliori: apri questa pagina con Edge, che ha voci naturali (con internet).";
   return "";
 }
+const vn={r:null,righe:new Map(),visti:{},n:0,giro:0}; // voci naturali: vedi più sotto
 function notaVoci(migliore){ // solo se il meglio che c'è è una voce di base
-  const t=migliore<3?consiglioVoci():"";
+  const t=migliore<3&&!(vn.r&&vn.r.stato==="ok")?consiglioVoci():""; // con le voci naturali qui sotto non serve
   $("voceNota").textContent=t; $("voceNota").hidden=!t;
 }
 function refreshVoices(){
@@ -1152,32 +1202,38 @@ const GUAI={ // perché il servizio nativo si è fermato, detto a chi ascolta
   lingua:"La sintesi vocale del telefono non ha la voce italiana. Installala da Impostazioni → Sintesi vocale."
 };
 let chiaveServizio=null; // il libro che il servizio nativo ha in mano ("" = nessuno, null = non si sa)
+function caricaVociApp(avvio){
+  let p; try{p=CAP.LetturaService.voci();}catch(e){return Promise.resolve();}
+  return p.then(r=>{
+    const vs=(r&&r.voci)||[];
+    if(!vs.length)return; /* motore TTS senza voci italiane: resta la predefinita */
+    voiceSel.innerHTML="";
+    const gGen=document.createElement("optgroup"), gAltre=document.createElement("optgroup");
+    gGen.label="Voci naturali"; gAltre.label="Voci classiche";
+    vs.forEach(v=>{
+      const o=document.createElement("option");
+      o.value=v.nome; o.textContent=String(v.etichetta).replace("(con internet)","("+RETE+")");
+      (v.generativa?gGen:gAltre).appendChild(o);
+    });
+    if(gGen.children.length)voiceSel.appendChild(gGen);
+    if(gAltre.children.length)voiceSel.appendChild(gAltre);
+    /* scelta dal servizio a scaricamento finito, mentre questa pagina non c'era */
+    if(!voiceName&&r.scelta&&vs.some(v=>v.nome===r.scelta)){voiceName=r.scelta;saveSettings();}
+    if(voiceName&&vs.some(v=>v.nome===voiceName)){
+      voiceSel.value=voiceName;
+      if(avvio)CAP.LetturaService.setVoce({nome:voiceName,anteprima:false}).catch(()=>{});
+    }else{
+      const p=vs.find(v=>v.predefinita); if(p)voiceSel.value=p.nome;
+    }
+    voiceSel.style.display="";
+    caricaVociApp.migliore=Math.max(...vs.map(v=>v.generativa?3:qualitaVoce({name:String(v.nome)})));
+    notaVoci(caricaVociApp.migliore);
+    vnMostra();
+  }).catch(()=>{});
+}
 if(CAP){ /* nell'APK le voci sono quelle del TTS di Android: le chiediamo al plugin */
   voiceSel.style.display="none"; /* nascosto finché non sappiamo se ci sono voci */
-  try{
-    CAP.LetturaService.voci().then(r=>{
-      const vs=(r&&r.voci)||[];
-      if(!vs.length)return; /* motore TTS senza voci italiane: resta la predefinita */
-      voiceSel.innerHTML="";
-      const gGen=document.createElement("optgroup"), gAltre=document.createElement("optgroup");
-      gGen.label="Voci naturali"; gAltre.label="Voci classiche";
-      vs.forEach(v=>{
-        const o=document.createElement("option");
-        o.value=v.nome; o.textContent=String(v.etichetta).replace("(con internet)","("+RETE+")");
-        (v.generativa?gGen:gAltre).appendChild(o);
-      });
-      if(gGen.children.length)voiceSel.appendChild(gGen);
-      if(gAltre.children.length)voiceSel.appendChild(gAltre);
-      if(voiceName&&vs.some(v=>v.nome===voiceName)){
-        voiceSel.value=voiceName;
-        CAP.LetturaService.setVoce({nome:voiceName,anteprima:false}).catch(()=>{});
-      }else{
-        const p=vs.find(v=>v.predefinita); if(p)voiceSel.value=p.nome;
-      }
-      voiceSel.style.display="";
-      notaVoci(Math.max(...vs.map(v=>v.generativa?3:qualitaVoce({name:String(v.nome)}))));
-    }).catch(()=>{});
-  }catch(e){}
+  caricaVociApp(true);
   const ve=document.querySelector(".wordmark .ver"); if(ve)ve.textContent+="·app";
   const ah=$("apkHint"); if(ah)ah.style.display="none"; /* siamo già nell'app */
   /* rientri di sistema (barra di stato / navigazione): l'header non deve finire sotto le icone */
@@ -1240,7 +1296,10 @@ if(CAP){ /* nell'APK le voci sono quelle del TTS di Android: le chiediamo al plu
         /* il servizio ha smesso di provarci: mai restare zitti con ⏸ acceso */
         playing=!!d.playing; updatePlayBtn(); if(!playing)ripristinaParola();
         toast(GUAI[d.motivo]||GUAI.motore,8000);
+      }else if(d.azione==="scaricamento"){
+        vnNotizia(d);
       }else if(d.azione==="anteprima"){
+        if(provaOn&&d.nome&&provaOn.nome&&d.nome!==provaOn.nome)return; // la fine della voce provata prima
         if(provaOn){provaOn=null;provaBtn();}
         if(d.stato==="errore")toast("Questa voce non riesce a partire: provane un'altra.",4000);
       }else if(d.azione==="stato"){
@@ -1264,7 +1323,7 @@ if(CAP){ /* nell'APK le voci sono quelle del TTS di Android: le chiediamo al plu
 voiceSel.addEventListener("change",()=>{
   fermaProva();
   if(CAP){ /* voce del TTS Android: la applica il servizio; da fermo fa sentire un'anteprima */
-    voiceName=voiceSel.value; saveSettings();
+    voiceName=voiceSel.value; saveSettings(); vnMostra();
     if(playing)try{CAP.LetturaService.setVoce({nome:voiceName,anteprima:false}).catch(()=>{});}catch(e){}
     else provaNativa();
     return;
@@ -1278,9 +1337,10 @@ voiceSel.addEventListener("change",()=>{
 const PROVA_VOCE="«Hai sentito?» chiese Anna, sulla porta. Nessuno rispose; fuori, il vento piegava i rami… Poi lui sorrise: «È soltanto il mare. Vieni, ti racconto una storia.»";
 let provaOn=null; // la frase di prova in corso
 function provaBtn(){
-  const b=$("voceProva");
-  b.textContent=provaOn?"Ferma":"Ascolta";
-  b.setAttribute("aria-label",provaOn?"Ferma la prova della voce":"Ascolta la voce scelta");
+  const b=$("voceProva"), on=provaOn&&!provaOn.riga;
+  b.textContent=on?"Ferma":"Ascolta";
+  b.setAttribute("aria-label",on?"Ferma la prova della voce":"Ascolta la voce scelta");
+  vnMostra();
 }
 function fermaProva(){ // true = c'era una prova in corso
   if(!provaOn)return false;
@@ -1289,18 +1349,23 @@ function fermaProva(){ // true = c'era una prova in corso
   else zittisci();
   return true;
 }
-function provaNativa(){ // la dice il plugin; alla fine arriva l'evento "anteprima"
-  provaOn={}; provaBtn();
+/* la dice il plugin; alla fine arriva l'evento "anteprima". Con riga = una voce naturale
+   che si vuole solo sentire: la scelta non cambia */
+function provaNativa(riga){
+  provaOn={nome:riga||voiceSel.value,riga:riga}; provaBtn();
   const mia=provaOn, basta=()=>{if(provaOn===mia){provaOn=null;provaBtn();}};
   setTimeout(basta,30000); // se l'evento non arrivasse mai
-  try{CAP.LetturaService.setVoce({nome:voiceSel.value,anteprima:true,testo:testoDaLeggere(PROVA_VOCE),rate:rate}).catch(basta);}catch(e){basta();}
+  try{CAP.LetturaService.setVoce({nome:provaOn.nome,anteprima:true,...(riga?{prova:true}:{}),testo:testoDaLeggere(PROVA_VOCE),rate:rate}).catch(basta);}catch(e){basta();}
+}
+function pausaPerProva(){ // due voci insieme non si capiscono
+  if(!playing)return;
+  setPlaying(false); stopSpeech();
+  toast("Lettura in pausa per la prova della voce: tocca ▶ per riprendere.",4000);
 }
 $("voceProva").addEventListener("click",()=>{
-  if(fermaProva())return;
-  if(playing){ // due voci insieme non si capiscono
-    setPlaying(false); stopSpeech();
-    toast("Lettura in pausa per la prova della voce: tocca ▶ per riprendere.",4000);
-  }
+  const altra=provaOn&&provaOn.riga; // si sentiva una delle voci naturali: si passa a quella scelta
+  if(!altra&&fermaProva())return;
+  pausaPerProva();
   if(CAP){provaNativa();return;}
   const u=provaOn=enunciato(PROVA_VOCE);
   const guasta=()=>{if(provaOn!==u)return; fermaProva(); toast("Questa voce non riesce a partire: provane un'altra.",4000);};
@@ -1311,6 +1376,155 @@ $("voceProva").addEventListener("click",()=>{
   provaBtn();
   pronuncia(u,()=>provaOn===u);
 });
+
+/* ============================== voci naturali (solo app) ==============================
+   Le voci generative di Google le elenca e le scarica il plugin; qui c'è solo lo stato, riga
+   per riga. Le righe si aggiornano senza rifarle: chi è col dito, col Tab o con TalkBack su un
+   pulsante ci resta. Una voce scelta dall'utente non si cambia mai da sola: si propone. */
+const VN_MOTIVI={
+  aggiorna:"Per averle va aggiornata l'app di Google «Speech Recognition & Synthesis»: aprila nel Play Store, tocca Aggiorna e torna qui.",
+  telefono:"Google non offre ancora queste voci su questo telefono. Lettore continua con la voce di adesso.",
+  android:"Queste voci hanno bisogno di Android 11 o più recente.",
+  lingua:"Google non offre ancora queste voci in italiano su questo telefono.",
+  riprova:"Il servizio vocale di Google non risponde adesso. Riprova fra poco.",
+  ritirata:"Google non la offre più.",
+  rete:"Non scaricata: controlla la connessione a internet e riprova.",
+  spazio:"Non scaricata: il telefono è quasi pieno. Libera un po' di spazio e riprova.",
+  scaricamento:"Non scaricata: Google ha interrotto. Riprova fra poco.",
+  programmato:"Google l'ha rimandata: collegati al Wi‑Fi, metti in carica il telefono e riprova.",
+  nonvisibile:"Scaricata, ma il telefono non la fa ancora usare. Riavvialo e riprova; intanto resta la voce di prima.",
+  altromotore:"Scaricata, ma il telefono usa un'altra sintesi vocale: in Impostazioni → Sintesi vocale scegli quella di Google, poi riprova."
+};
+const vnNaturale=n=>/-x-star\d\d-local$/.test(String(n)), vnConsiglioTolto=()=>{try{return localStorage.getItem("lettore:consiglioVoce")==="tolto";}catch(e){return false;}};
+function vnTogliConsiglio(){try{localStorage.setItem("lettore:consiglioVoce","tolto");}catch(e){}}
+const vnAperto=()=>$("asc").style.display==="block";
+/* chiede com'è adesso. Le notizie arrivate mentre si aspettava la risposta sono più fresche di lei */
+function vnAggiorna(){
+  if(!CAP||typeof CAP.LetturaService.vociNaturali!=="function")return Promise.resolve();
+  const da=vn.n, giro=++vn.giro;
+  clearTimeout(vn.t);
+  let p; try{p=CAP.LetturaService.vociNaturali();}catch(e){return Promise.resolve();}
+  return p.then(r=>{
+    if(giro!==vn.giro||!r)return;
+    vn.r=r;
+    const nuove=new Map();
+    (r.voci||[]).forEach(v=>{const c=vn.righe.get(v.id); nuove.set(v.id,Object.assign(c||{},c&&vn.visti[v.id]>da?{}:{percento:undefined,scaricati:0,motivo:""},c&&vn.visti[v.id]>da?{etichetta:v.etichetta}:v));});
+    vn.righe.forEach((v,id)=>{if(!nuove.has(id)&&v.li)v.li.remove();});
+    vn.righe=nuove;
+    if(caricaVociApp.migliore!==undefined)notaVoci(caricaVociApp.migliore);
+    vnMostra();
+  }).catch(()=>{}); // APK senza queste voci: la sezione non compare
+}
+function vnNotizia(d){
+  if(!d.id)return;
+  vn.visti[d.id]=++vn.n;
+  const v=vn.righe.get(d.id);
+  if(v){
+    const cambia=v.stato!==d.stato||(v.motivo||"")!==(d.motivo||"");
+    Object.assign(v,{stato:d.stato,motivo:d.motivo||"",percento:d.percento,scaricati:d.scaricati});
+    vnMostra();
+    if(cambia&&(d.stato!=="pronta"))$("vnDice").textContent=v.etichetta+": "+vnDescrivi(v); // le percentuali no: TalkBack non finirebbe più
+  }
+  if(d.stato==="inscaricamento"){if(!v)vnAggiorna();return;}
+  const nome="«"+(v&&v.etichetta||d.etichetta||"Voce naturale")+"»";
+  if(d.stato==="pronta"){
+    /* scelta = non ce n'era una: il servizio la usa già */
+    if(d.scelta){voiceName=d.id;saveSettings();}
+    caricaVociApp().then(vnAggiorna); // con una spesso arrivano anche le altre
+    if(voiceName===d.id){vnTogliConsiglio();toast(nome+" è pronta: da ora si legge con questa voce.",5000);}
+    else toast(nome+" è pronta.",9000,{testo:"Usa",fn:()=>vnUsa(d.id)});
+    return;
+  }
+  if(d.motivo&&!vnAperto())toast(nome+". "+(VN_MOTIVI[d.motivo]||VN_MOTIVI.riprova),7000);
+  if(!v)vnAggiorna();
+}
+function vnUsa(id){
+  fermaProva();
+  voiceName=id; saveSettings(); vnTogliConsiglio();
+  try{CAP.LetturaService.setVoce({nome:id,anteprima:false}).catch(()=>{});}catch(e){}
+  voiceSel.value=id;
+  if(voiceSel.value!==id)caricaVociApp();
+  vnMostra();
+  const v=vn.righe.get(id); toast("Da ora si legge con «"+(v?v.etichetta:"la voce naturale")+"».");
+}
+function vnDescrivi(v){
+  if(v.stato==="inscaricamento")return v.motivo==="preparo"?"Scaricata, la preparo…"
+    :v.motivo==="sistema"?"Google la sta ancora scaricando."
+    :v.motivo==="programmato"?"Google la scaricherà appena può, di solito col Wi‑Fi."
+    :"Scarico…"+(v.percento>=0?" "+v.percento+"%":v.scaricati?" "+Math.round(v.scaricati/1048576)+" MB":"");
+  if(v.stato==="pronta")return voiceSel.value===v.id?"È la voce che legge":"Pronta";
+  if(v.motivo)return VN_MOTIVI[v.motivo]||VN_MOTIVI.riprova;
+  return v.stato==="scaricabile"?"Da scaricare":VN_MOTIVI.riprova;
+}
+function vnTocca(v){ // il pulsante principale della riga, secondo lo stato
+  const p=CAP.LetturaService, manda=(m)=>{try{p[m]({id:v.id}).catch(()=>vnAggiorna());}catch(e){vnAggiorna();}};
+  if(v.stato==="pronta"){if(voiceSel.value!==v.id)vnUsa(v.id);}
+  else if(v.stato==="inscaricamento"){if(!v.motivo||v.motivo==="programmato")manda("annullaScaricamento");}
+  else{v.stato="inscaricamento";v.motivo="";v.percento=undefined;v.scaricati=0;vn.visti[v.id]=++vn.n;vnMostra();manda("scaricaVoce");}
+}
+function vnRiga(v){
+  const li=v.li=document.createElement("li"); li.className="vnRiga";
+  li.innerHTML='<div class="vnTxt"><b></b><small></small></div><button class="chip vnP" type="button"></button><button class="chip vnA" type="button"></button><i class="vnBar" aria-hidden="true"></i>';
+  li.querySelector(".vnA").addEventListener("click",()=>vnTocca(v));
+  li.querySelector(".vnP").addEventListener("click",()=>{
+    if(provaOn&&provaOn.riga===v.id){fermaProva();return;}
+    pausaPerProva(); provaNativa(v.id);
+  });
+}
+function vnScrivi(el,t){if(el.textContent!==t)el.textContent=t;}
+function vnMostra(){
+  if(!CAP)return;
+  const r=vn.r, si=!!r&&(r.stato==="ok"||!!r.atteso), box=$("vn"), ok=si&&r.stato==="ok";
+  box.hidden=!si;
+  const naturaleInUso=vnNaturale(voiceSel.value);
+  if(naturaleInUso&&vn.r)vnTogliConsiglio();
+  $("vnConsiglio").hidden=!ok||naturaleInUso||vnConsiglioTolto()||![...vn.righe.values()].some(v=>v.stato!=="no");
+  if(!si)return;
+  vnScrivi($("vnNota"),ok?"Voci nuove di Google, molto più umane. Funzionano sul telefono, senza internet dopo lo scaricamento.":VN_MOTIVI[r.motivo]||VN_MOTIVI.riprova);
+  $("vnStore").hidden=ok||r.motivo!=="aggiorna";
+  $("vnRiprova").hidden=ok||["telefono","android","lingua"].includes(r.motivo);
+  const lista=$("vnLista"); lista.hidden=!ok;
+  let k=0, inCorso=false;
+  vn.righe.forEach(v=>{
+    if(!v.li)vnRiga(v);
+    if(lista.children[k]!==v.li)lista.insertBefore(v.li,lista.children[k]||null);
+    k++;
+    const li=v.li, uso=v.stato==="pronta"&&voiceSel.value===v.id, scarica=v.stato==="inscaricamento", prova=!!provaOn&&provaOn.riga===v.id;
+    if(scarica)inCorso=true;
+    li.classList.toggle("uso",uso);
+    vnScrivi(li.querySelector("b"),v.etichetta||v.id); vnScrivi(li.querySelector("small"),vnDescrivi(v));
+    li.querySelector(".vnBar").style.width=scarica&&v.percento>=0?v.percento+"%":"0";
+    const a=li.querySelector(".vnA"), p=li.querySelector(".vnP"), aspetta=scarica&&!!v.motivo&&v.motivo!=="programmato";
+    const testo=uso?"In uso":v.stato==="pronta"?"Usa":aspetta?"Attendi":scarica?"Annulla":v.motivo?"Riprova":"Scarica";
+    const via=v.stato==="no"&&!["nonvisibile","altromotore","riprova"].includes(v.motivo);
+    if((via&&document.activeElement===a)||(v.stato!=="pronta"&&document.activeElement===p))$("vnTit").focus({preventScroll:true});
+    a.hidden=via; vnScrivi(a,testo);
+    a.setAttribute("aria-label",testo+(uso?": ":" la voce ")+v.etichetta);
+    a.classList.toggle("pr",testo==="Usa"||testo==="Scarica"||testo==="Riprova");
+    if(uso||aspetta)a.setAttribute("aria-disabled","true"); else a.removeAttribute("aria-disabled"); // non "disabled": perderebbe il focus
+    p.hidden=v.stato!=="pronta"; vnScrivi(p,prova?"Ferma":"Ascolta");
+    p.setAttribute("aria-label",(prova?"Ferma la prova: ":"Ascolta la voce ")+v.etichetta);
+  });
+  /* se scarica il sistema, o un'altra app, non arrivano notizie: si guarda ogni tanto, solo col foglio aperto */
+  clearTimeout(vn.t);
+  if(inCorso&&vnAperto())vn.t=setTimeout(vnAggiorna,4000);
+}
+if(CAP){
+  $("vnRiprova").addEventListener("click",vnAggiorna);
+  $("vnCopia").addEventListener("click",()=>{
+    let p; try{p=CAP.LetturaService.dettagliVoci({copia:true});}catch(e){return;}
+    p.then(r=>{
+      if(r&&r.copiato){toast("Dettagli copiati: ora li puoi incollare in un messaggio.");return;}
+      $("vnTesto").textContent=r&&r.testo||""; $("vnTesto").hidden=!(r&&r.testo); // almeno si leggono
+    }).catch(()=>toast("Non riesco a leggere i dettagli."));
+  });
+  $("vnNo").addEventListener("click",()=>{vnTogliConsiglio();vnMostra();$("dropZone").focus({preventScroll:true});});
+  $("vnVai").addEventListener("click",e=>{
+    apriVoce(e.currentTarget);
+    $("vn").scrollIntoView({block:"start"}); $("vnTit").focus({preventScroll:true});
+  });
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&vnAperto())vnAggiorna();}); // di ritorno dal Play Store
+}
 
 /* ============================== rate chips ============================== */
 function rateEtichetta(){
@@ -5230,7 +5444,10 @@ opzEl.addEventListener("click",e=>{if(e.target===opzEl)opzChiudi();});
 /* ---- foglio "Voce e velocità" ---- */
 const ascEl=$("asc");
 function ascChiudi(){chiudiFoglio(ascEl);}
-$("ascBtn").addEventListener("click",e=>{rateEtichetta();apriFoglio(ascEl,e.currentTarget);});
+function apriVoce(da){rateEtichetta();apriFoglio(ascEl,da);vnAggiorna();}
+$("ascBtn").addEventListener("click",e=>apriVoce(e.currentTarget));
+/* all'avvio si guarda solo se c'è un consiglio da dare, e con calma: prima il libro */
+if(CAP&&!vnConsiglioTolto())setTimeout(vnAggiorna,1500);
 $("ascChiudi").addEventListener("click",ascChiudi);
 ascEl.addEventListener("click",e=>{if(e.target===ascEl)ascChiudi();});
 

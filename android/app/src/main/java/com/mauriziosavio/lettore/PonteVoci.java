@@ -28,6 +28,7 @@ import java.util.concurrent.TimeUnit;
  */
 final class PonteVoci implements VociNaturali.Casa {
     private static final String GOOGLE = Voci.MOTORE_GOOGLE, AICORE = "com.google.android.aicore";
+    @android.annotation.SuppressLint("StaticFieldLeak") // tiene solo il contesto dell'applicazione
     private static PonteVoci unico;
 
     static synchronized PonteVoci di(Context c) {

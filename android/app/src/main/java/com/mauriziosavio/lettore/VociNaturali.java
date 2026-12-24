@@ -86,11 +86,11 @@ final class VociNaturali {
 
     /** Aspetta le risposte: mai sul thread principale. */
     Quadro quadro() {
+        if (servizio == null) return new Quadro("android", new ArrayList<>()); // non si disturba nemmeno il motore
         List<Voci.Voce> motore = casa.motore();
         Map<String, Riga> righe = new TreeMap<>();
         String motivo = "";
-        if (servizio == null) motivo = "android";
-        else try {
+        try {
             List<ServizioVoci.Voce> offerte = entro(servizio::voci);
             if (offerte.isEmpty()) motivo = perche(entro(servizio::perche));
             for (ServizioVoci.Voce o : offerte) righe.put(o.nome, riga(o, motore));
