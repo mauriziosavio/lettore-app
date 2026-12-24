@@ -559,13 +559,22 @@ public class LetturaServicePlugin extends Plugin {
      *  rimette in pari un timer già in corso: di = i minuti scelti allora (senza, è una scelta
      *  nuova). {fineCapitolo:true} = alla fine del capitolo in cui si è (minuti non conta; i
      *  capitoli di play() possono dire la loro ultima frase in "f"). In tutti e due i casi la
-     *  frase cominciata si finisce. */
+     *  frase cominciata si finisce. {fini:[…]} con fineCapitolo: le frasi dopo cui fermarsi, negli
+     *  indici della consegna che il servizio ha in mano; valgono fino al prossimo play(). */
     @PluginMethod
     public void timer(PluginCall call) {
+        int[] fini = null;
+        try {
+            JSArray fi = call.getArray("fini");
+            if (fi != null) {
+                fini = new int[fi.length()];
+                for (int i = 0; i < fini.length; i++) fini[i] = fi.getInt(i);
+            }
+        } catch (Throwable t) { fini = null; } // il timer vale lo stesso
         // non sulla coda di questa Activity (vedi unisciStat)
         ReadingService.timerStatico(getContext(), call.getDouble("minuti", 0.0),
             Boolean.TRUE.equals(call.getBoolean("fineCapitolo", false)),
-            call.getDouble("di", 0.0), call::resolve);
+            call.getDouble("di", 0.0), fini, call::resolve);
     }
 
     /** Elenco delle voci italiane: {voci:[{nome, etichetta, predefinita, quality, latency,

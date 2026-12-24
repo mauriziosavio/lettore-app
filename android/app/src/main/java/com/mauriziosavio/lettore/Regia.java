@@ -102,6 +102,7 @@ final class Regia implements MotoreVoce.Ascolto {
     private int[] capitoli = new int[0]; // prima frase di ogni capitolo, in ordine
     private int[] capitoliFine = null;   // e l'ultima, se la pagina la dice (null = non si sa)
     private int[] fermate = null;        // o direttamente le frasi dopo cui fermarsi: se c'è, vale solo questo
+    private int[] confini = null;        // e, sopra tutto, quelle arrivate col timer: vedi confini()
     private int[] capoversi = null;       // prima frase di ogni capoverso (null = non si sa)
     private long fermoA = 0;             // quando ci si è fermati su pos (0 = non si sa, o ci si è spostati)
     private boolean daFermare = false;   // i minuti sono scaduti: si finisce il periodo e basta
@@ -219,6 +220,12 @@ final class Regia implements MotoreVoce.Ascolto {
     /** Le frasi dopo le quali si ferma il timer «Fine del capitolo», dette dalla pagina (anche la
      *  fine della prosa prima del capitolo 1). null = pagina vecchia: valgono i capitoli. */
     void fermate(int[] f) { fermate = f; }
+
+    /** Le frasi dopo cui fermarsi arrivate col timer, negli indici della consegna che il servizio
+     *  ha in mano: se ci sono, valgono loro. carica() non le tocca (è lo stesso libro riletto dal
+     *  disco, anche uno salvato senza confini dalla 18.07.33); le toglie (null) un play nuovo. */
+    void confini(int[] f) { confini = f; }
+    int[] confini() { return confini; }
 
     /** Il libro caricato era già finito l'ultima volta (servizio rinato). */
     void segnaFinito() { finito = true; }
@@ -492,7 +499,9 @@ final class Regia implements MotoreVoce.Ascolto {
     }
 
     /** Con la frase i, finita, si deve smettere: sono scaduti i minuti, o è finito il capitolo. */
-    private boolean finisceCapitolo(int i) { return Regole.fineCapitolo(capitoli, capitoliFine, fermate, i); }
+    private boolean finisceCapitolo(int i) {
+        return Regole.fineCapitolo(capitoli, capitoliFine, confini != null ? confini : fermate, i);
+    }
     private boolean ultima(int i) { return ultimaDeiMinuti(i) || timer.capitolo && finisceCapitolo(i); }
     private boolean ultimaDeiMinuti(int i) { return daFermare && (i >= fermaEntro || chiudePeriodo(i)); }
 
@@ -662,17 +671,28 @@ final class Regia implements MotoreVoce.Ascolto {
         Brano b = cerca(id);
         if (b == null || b.cominciato) return;
         inizioVisto = true;
-        comincia(b, quando);
+        comincia(b, quando, quando);
         if (timerScaduto()) controllaTimer(); // la sveglia può tardare
     }
 
-    private void comincia(Brano b, long quando) {
+    /** b ha cominciato a quando; visto = l'istante in cui lo si è saputo dal motore. */
+    private void comincia(Brano b, long quando, long visto) {
         /* se questo si sente, quelli prima sono finiti, anche se nessuno l'ha detto */
         while (coda.peek() != b) {
             Brano p = coda.poll();
             if (p.guasto || p.muto) { nonDetto(p); return; }
             /* né inizio né fine: di lei non è uscito niente che si sappia, e non si dà per letta */
             if (!p.silenzio() && !p.cominciato && pronunciabile(p.testo)) { nonDetto(p); return; }
+            /* la sua fine la si deduce da qui: vale lo stesso giudizio di una fine detta. Fra
+               lei e questo ci sono stati per intero i silenzi che non hanno dato notizia */
+            if (!p.silenzio()) {
+                long fine = visto;
+                for (Brano s : coda) {
+                    if (s == b) break;
+                    if (s.silenzio()) fine -= s.attesa;
+                }
+                if (troppoInFretta(p.testo, fine - p.comincia)) { nonDetto(p); return; }
+            }
             if (p.ultimo && !p.silenzio()) {
                 if (p.pos != pos) vaiA(p.pos, 0);
                 fraseDetta(p);
@@ -696,7 +716,8 @@ final class Regia implements MotoreVoce.Ascolto {
     public void suParola(String id, int da) {
         Brano b = cerca(id);
         if (b == null || b.silenzio()) return;
-        if (!b.cominciato) comincia(b, Math.max(ultimaNotizia, b.consegnato)); // l'inizio si è perso: era prima
+        if (!b.cominciato) // l'inizio si è perso: era prima
+            comincia(b, Math.max(ultimaNotizia, b.consegnato), orologio.adesso());
         if (coda.peek() != b) return;
         paroleViste++;
         int k = Math.max(0, Math.min(b.testo.length(), da));
@@ -861,14 +882,21 @@ final class Regia implements MotoreVoce.Ascolto {
             ? Math.round(Math.max(0, p[i]) * Math.max(0.45f, 1f / Math.max(0.1f, rate))) : 200;
     }
 
-    /** Le voci "in rete" senza connessione dicono subito "finito" SENZA audio: se la
-     *  frase finisce più in fretta di quanto qualunque voce potrebbe pronunciarla, è un
-     *  finto successo. Le cortissime ("Sì.") possono finire davvero in fretta, ma non
-     *  in meno di 80 ms. */
+    /** Le voci "in rete" senza connessione dicono subito "finito" SENZA audio: se la frase
+     *  finisce più in fretta di quanto qualunque voce potrebbe pronunciarla, è un finto
+     *  successo. Una voce svelta dice circa 15 caratteri al secondo a 1× (65 ms l'uno): la soglia
+     *  ne conta 25 ms, divisi per la velocità, meno della metà. Per le cortissime contano solo
+     *  lettere e cifre, con un tetto di 80 ms e un pavimento di 20: «No.», «Sì!», «Oh.» chiedono
+     *  50 ms a 1× e 29 a 1,75× (una vera ne dura almeno 75), una finta dura pochi millisecondi.
+     *  Le altre: 25 ms a carattere, mai meno di 350 ms. */
     private boolean troppoInFretta(String testo, long durata) {
-        if (!pronunciabile(testo)) return false;
-        int len = testo.length();
-        return durata < (len <= 15 ? 80 : Math.max(350, (long) (len * 25 / Math.max(0.5f, rate))));
+        int dette = 0;
+        for (int i = 0; i < testo.length(); i++) if (Character.isLetterOrDigit(testo.charAt(i))) dette++;
+        if (dette == 0) return false; // "* * *": è giusto che taccia
+        float v = Math.max(0.5f, rate);
+        return durata < (testo.length() <= 15 || dette <= 4
+            ? Math.max(20, Math.min(80, Math.round(dette * 25 / v)))
+            : Math.max(350, (long) (testo.length() * 25 / v)));
     }
 
     /** Una riga di soli segni ("* * *") è giustamente muta. */

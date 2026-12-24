@@ -73,6 +73,40 @@ public class ServizioVeroTest {
         };
     }
 
+    private long passo() {
+        long[] p = new long[1];
+        sulPrincipale(() -> p[0] = ReadingService.passoCorrente());
+        return p[0];
+    }
+
+    /** Quello che Android Auto vede sfogliando una cartella. */
+    private List<String> sfoglia(String cartella) {
+        final List<String> ids = new CopyOnWriteArrayList<>();
+        final boolean[] arrivato = {false};
+        final MediaBrowserCompat[] auto = new MediaBrowserCompat[1];
+        sulPrincipale(() -> {
+            auto[0] = new MediaBrowserCompat(c, new ComponentName(c, ReadingService.class),
+                new MediaBrowserCompat.ConnectionCallback() {
+                    @Override public void onConnected() {
+                        auto[0].subscribe(cartella, new MediaBrowserCompat.SubscriptionCallback() {
+                            @Override public void onChildrenLoaded(String id, List<MediaBrowserCompat.MediaItem> voci) {
+                                for (MediaBrowserCompat.MediaItem v : voci) ids.add(v.getMediaId());
+                                arrivato[0] = true;
+                            }
+                        });
+                    }
+                }, null);
+            auto[0].connect();
+        });
+        aspetta("l'elenco " + cartella, () -> {
+            boolean[] si = new boolean[1];
+            sulPrincipale(() -> si[0] = arrivato[0]);
+            return si[0];
+        });
+        sulPrincipale(() -> auto[0].disconnect());
+        return ids;
+    }
+
     /** Servizio spento, nessun timer, nessun libro finito di prima. */
     private void pulisci() {
         ReadingService.fermaStatica();
@@ -104,7 +138,7 @@ public class ServizioVeroTest {
     }
 
     @Test public void unTimerSopravviveAlServizioSoloSfogliato() {
-        sulPrincipale(() -> ReadingService.timerStatico(c, 45, false, 0, () -> { }));
+        sulPrincipale(() -> ReadingService.timerStatico(c, 45, false, 0, null, () -> { }));
         final MediaBrowserCompat[] auto = new MediaBrowserCompat[1];
         sulPrincipale(() -> { // come Android Auto: si collega per sfogliare, e se ne va
             auto[0] = new MediaBrowserCompat(c, new ComponentName(c, ReadingService.class),
@@ -151,20 +185,27 @@ public class ServizioVeroTest {
     @Test public void unSaltoRifiutatoNonCambiaLaVelocitaUnoAccettatoHaRisposta() {
         prefs().edit().putFloat("rate", 1f).commit();
         final Boolean[] ok = new Boolean[1];
-        sulPrincipale(() -> ReadingService.saltaStatica(c, 3, 2f, true, "altro", 7, (si, quale) -> ok[0] = si));
+        long prima = passo();
+        sulPrincipale(() -> ReadingService.saltaStatica(c, 3, 2f, true, "altro", prima + 1, (si, quale) -> ok[0] = si));
         aspetta("la risposta", () -> ok[0] != null);
         assertFalse(ok[0]);
         assertEquals(1f, prefs().getFloat("rate", 0), 0);
+        assertEquals("un comando rifiutato non fa avanzare il passo", prima, passo());
+        final Boolean[] serve = new Boolean[1];
+        sulPrincipale(() -> ReadingService.riprendiStatica(c, "altro", "1", 3, 2f, false, prima + 2, s -> serve[0] = s));
+        aspetta("la risposta", () -> serve[0] != null);
+        assertTrue(serve[0]);
+        assertEquals(prima, passo());
         ok[0] = null;
         eventi.clear();
-        sulPrincipale(() -> ReadingService.saltaStatica(c, -1, 1.5f, false, "altro", 8, (si, quale) -> ok[0] = si));
+        sulPrincipale(() -> ReadingService.saltaStatica(c, -1, 1.5f, false, "altro", prima + 3, (si, quale) -> ok[0] = si));
         aspetta("la risposta", () -> ok[0] != null);
         assertTrue(ok[0]);
         assertEquals(1.5f, prefs().getFloat("rate", 0), 0);
         assertEquals(1, eventi.size());
         assertEquals("stato", eventi.get(0).optString("azione"));
         assertEquals("altro", eventi.get(0).optString("chiave"));
-        assertEquals(8, eventi.get(0).optLong("passo"));
+        assertEquals(prima + 3, eventi.get(0).optLong("passo"));
         assertFalse(eventi.get(0).optBoolean("playing", true));
     }
 
@@ -187,15 +228,21 @@ public class ServizioVeroTest {
 
     /** Le porte di play(): rifiutato, accettato, salvato su disco, riletto a freddo. */
     @Test public void lUltimaFraseDiOgniCapitoloArrivaFinoAlDisco() throws Exception {
+        String versione = String.valueOf(SystemClock.elapsedRealtime());
+        long prima = passo();
         String dati = "{\"frasi\":[\"Uno.\",\"Due.\",\"Tre.\"],\"pagine\":[1,1,1],"
             + "\"pause\":[100,100,100],\"capitoli\":[{\"i\":0,\"t\":\"Primo\",\"p\":1,\"f\":1}],\"fini\":[0,2],"
-            + "\"chiave\":\"effe\",\"versione\":\"" + SystemClock.elapsedRealtime() + "\",\"titolo\":\"Prova\"}";
+            + "\"rate\":1.75,\"passo\":" + (prima + 1) + ","
+            + "\"chiave\":\"effe\",\"versione\":\"" + versione + "\",\"titolo\":\"Prova\"}";
+        prefs().edit().putFloat("rate", 1f).commit();
         negato = true;
         PluginCall rifiutato = chiamata(dati);
         sulPrincipale(() -> ponte.play(rifiutato));
         aspetta("la risposta", () -> !risposte.isEmpty());
         assertFalse(risposte.get(0).optBoolean("ok", true));
         assertTrue(evento("errore", "chiave", "effe"));
+        assertEquals("un play rifiutato non fa avanzare il passo", prima, passo());
+        assertEquals("né cambia la velocità", 1f, prefs().getFloat("rate", 0), 0);
         String[] chiave = new String[1];
         sulPrincipale(() -> ReadingService.posizione(c, chiave));
         assertFalse("niente resta in coda", "effe".equals(chiave[0]));
@@ -217,14 +264,53 @@ public class ServizioVeroTest {
             } catch (Exception e) { return false; }
         });
         aspetta("il libro annunciato", () -> "Prova".equals(prefs().getString("titolo", "")));
+        assertEquals(prima + 1, passo());
+
+        /* la coda del libro salvato da Android si rilegge, e il catalogo ne porta chiave e versione */
+        LibroSuDisco.Testata testata = LibroSuDisco.testata(libro);
+        assertEquals("effe", testata.chiave);
+        assertEquals(versione, testata.versione);
+        assertEquals("Prova", testata.titolo);
+        SharedPreferences catalogo = c.getSharedPreferences("catalogo", Context.MODE_PRIVATE);
+        assertEquals("effe", catalogo.getString("chiave", ""));
+        assertEquals(versione, catalogo.getString("versione", ""));
+
+        /* i confini arrivati col timer: restano fino al prossimo play, anche a servizio chiuso */
+        PluginCall timer = chiamata("{\"minuti\":0,\"fineCapitolo\":true,\"fini\":[1]}");
+        sulPrincipale(() -> ponte.timer(timer));
+        sulPrincipale(() -> { });
+        assertEquals("[1]", Arrays.toString(ReadingService.confiniCorrenti()));
 
         /* le preferenze parlano di un altro libro: a freddo quello sul disco non si legge per lui */
         ReadingService.fermaStatica();
         aspetta("il servizio spento", () -> !ReadingService.vivo());
+        assertEquals("[1]", Arrays.toString(ReadingService.confiniCorrenti()));
+
+        /* Auto elenca i capitoli solo se il catalogo parla del libro sul disco */
+        List<String> capitoli = sfoglia("capitoli");
+        assertEquals(1, capitoli.size());
+        assertEquals("cap:" + Regole.firma("effe", versione) + ":0", capitoli.get(0));
+        ReadingService.fermaStatica();
+        aspetta("il servizio spento", () -> !ReadingService.vivo());
+        catalogo.edit().putString("versione", "di prima").commit();
+        assertTrue(sfoglia("capitoli").isEmpty());
+        ReadingService.fermaStatica();
+        aspetta("il servizio spento", () -> !ReadingService.vivo());
+
         prefs().edit().putString("chiave", "un altro").commit();
         eventi.clear();
         sulPrincipale(() -> ContextCompat.startForegroundService(c,
             new Intent(c, ReadingService.class).setAction(ReadingService.AZ_PLAY)));
         aspetta("il rifiuto", () -> evento("errore", "motivo", "libro"));
+        aspetta("il servizio spento", () -> !ReadingService.vivo());
+
+        risposte.clear();
+        PluginCall nuovo = chiamata(dati);
+        sulPrincipale(() -> {
+            ponte.play(nuovo);
+            ReadingService.pausaStatica();
+        });
+        aspetta("la risposta", () -> !risposte.isEmpty());
+        assertTrue("un play nuovo toglie i confini", ReadingService.confiniCorrenti() == null);
     }
 }

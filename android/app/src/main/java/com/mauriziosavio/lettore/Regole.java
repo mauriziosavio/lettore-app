@@ -197,6 +197,35 @@ final class Regole {
         return h == 0 ? 1 : h; // 0 = niente di scritto
     }
 
+    /* ---- le voci dell'elenco di Android Auto ---- */
+
+    /** Di quale libro, e di quale testo, parla un elenco: le sue frasi e pagine valgono solo lì. */
+    static String firma(String chiave, String versione) {
+        return Integer.toHexString((chiave + '\0' + versione).hashCode());
+    }
+
+    /** La scelta fatta in un elenco: {tipo ("cap"|"pag"), firma, numero} dell'id "tipo:firma:numero". */
+    static final class Scelta {
+        final int frase, pagina;  // -1 e 0 = nessuna destinazione
+        final String firma;       // null = non viene da un elenco
+        Scelta(int frase, int pagina, String firma) { this.frase = frase; this.pagina = pagina; this.firma = firma; }
+
+        static Scelta di(String mediaId) {
+            try {
+                String[] p = mediaId.split(":");
+                if (p.length == 3 && (p[0].equals("cap") || p[0].equals("pag"))) {
+                    int n = Integer.parseInt(p[2]);
+                    boolean cap = p[0].equals("cap");
+                    return new Scelta(cap ? n : -1, cap ? 0 : n, p[1]);
+                }
+            } catch (Throwable ignored) { }
+            return new Scelta(-1, 0, null); // "riprendi", o l'id senza firma di un elenco di prima
+        }
+
+        /** La destinazione vale per il libro che si leggerà? Se no, si riprende dal segnalibro. */
+        boolean vale(String chiave, String versione) { return firma == null || firma.equals(Regole.firma(chiave, versione)); }
+    }
+
     /** Chi può sfogliare il catalogo e comandare la lettura: auto, sistema, assistente,
      *  orologio e Bluetooth. Titolo, capitoli e posizione non sono affari delle altre app. */
     static boolean clienteAmmesso(String pacchetto) {
