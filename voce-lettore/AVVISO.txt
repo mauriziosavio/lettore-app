@@ -8,11 +8,11 @@ MODELLO (pesi)
   Supertonic 3 - Copyright (c) 2026 Supertone Inc.
   https://huggingface.co/Supertone/supertonic-3
   Licenza: BigScience Open RAIL-M (LICENZA-MODELLO.txt).
-  L'uso e' soggetto alle restrizioni del paragrafo 5 e dell'Allegato A di quella licenza, che
-  chi usa questo pacchetto accetta e deve far accettare a chi lo riceve. Fra l'altro e'
-  vietato: violare la legge; danneggiare minori; diffondere falsita' per nuocere; imitare
+  L'uso è soggetto alle restrizioni del paragrafo 5 e dell'Allegato A di quella licenza, che
+  chi usa questo pacchetto accetta e deve far accettare a chi lo riceve. Fra l'altro è
+  vietato: violare la legge; danneggiare minori; diffondere falsità per nuocere; imitare
   qualcuno senza il suo consenso; diffamare o molestare; diffondere quello che la voce
-  produce senza dire che e' generato da una macchina.
+  produce senza dire che è generato da una macchina.
 
 MODIFICHE (paragrafo 4.c)
   I file .onnx sono stati MODIFICATI rispetto agli originali: ridotti a 8 bit (int8), e le

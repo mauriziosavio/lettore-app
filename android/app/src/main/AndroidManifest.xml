@@ -2,10 +2,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- ML Kit (voci naturali) dichiara Android 8 e di fatto vuole Android 11: l'app resta
-         installabile da Android 7, e PonteVoci non la tocca sotto Android 11 -->
-    <uses-sdk tools:overrideLibrary="com.google.mlkit.genai.texttospeech, com.google.mlkit.genai.common" />
-
     <application
         android:name=".LettoreApp"
         android:allowBackup="true"
@@ -310,13 +306,6 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </receiver>
-
-        <!-- ML Kit si avvierebbe da solo a ogni apertura, su tutti i telefoni: lo avvia
-             VociMlKit, solo quando si guardano le voci naturali -->
-        <provider
-            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
-            android:authorities="${applicationId}.mlkitinitprovider"
-            tools:node="remove" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

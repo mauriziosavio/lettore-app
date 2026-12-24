@@ -14,7 +14,7 @@ Per pubblicarlo (lo fa il proprietario; l'indirizzo e' quello scritto in VociLet
 senza --latest=false il sito offrirebbe questo al posto dell'APK):
 
     gh release create voce-lettore-1 voce-lettore-1.zip -R mauriziosavio/lettore-app --latest=false \\
-        --title "Voce del Lettore" --notes-file AVVISO.txt
+        --title "Voci del Lettore" --notes-file AVVISO.txt
 """
 import hashlib
 import pathlib
@@ -24,7 +24,7 @@ import tarfile
 import zipfile
 import zlib
 
-ZIP_ATTESO = "da4e5d59a2b4336e6b85f94c153ea2baf60262dadee3aa653686fa8dbb59e728"
+ZIP_ATTESO = "5eeb1ec276a30aaa80b565a8506af267b99862e97b27222f675ae8cb35ee970a"
 SORGENTE = "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427"
 QUI = pathlib.Path(__file__).resolve().parent
 JAVA = QUI.parent / "android/app/src/main/java/com/mauriziosavio/lettore/VociLettore.java"

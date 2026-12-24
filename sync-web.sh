@@ -9,3 +9,5 @@ cd "$(dirname "$0")"
   printf '</html>\n'
 } > www/index.html
 echo "www/index.html rigenerato ($(wc -c < www/index.html) byte)"
+cp ../licenze.txt www/licenze.txt
+echo "www/licenze.txt copiato ($(wc -c < www/licenze.txt) byte)"

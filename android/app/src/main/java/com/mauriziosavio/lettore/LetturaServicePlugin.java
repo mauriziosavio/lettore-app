@@ -267,8 +267,8 @@ public class LetturaServicePlugin extends Plugin {
     public void play(PluginCall call) {
         fermaAnteprima();
         try {
-            // Su Android 13+ la notifica del servizio è visibile solo col permesso:
-            // lo chiediamo al primo avvio; il servizio parte comunque.
+            // Su Android 13+ la notifica del servizio è visibile solo col permesso: lo chiediamo al
+            // primo avvio. La lettura va avanti anche se l'utente dice di no.
             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
                     getContext(), Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 ActivityCompat.requestPermissions(

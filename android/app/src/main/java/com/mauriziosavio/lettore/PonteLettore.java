@@ -111,9 +111,10 @@ final class PonteLettore implements VoceLettore.Casa, Sintesi.Casa {
 
     /* ---- verso il JS ---- */
 
-    static final String AVVISO = "È una voce artificiale: il modello Supertonic 3 di Supertone Inc., con licenza "
-        + "Open RAIL-M. Scaricandola ne accetti le regole d'uso: niente usi illegali o per ingannare, imitare o "
-        + "danneggiare qualcuno, e se condividi quello che legge va detto che la voce è generata da una macchina.";
+    static final String AVVISO = "Sono voci artificiali: il modello Supertonic 3 di Supertone Inc., con licenza "
+        + "Open RAIL-M. Scaricandole ne accetti le regole d'uso: non usare le voci per scopi illegali, per "
+        + "ingannare, imitare o danneggiare qualcuno, e se condividi quello che leggono va detto che la voce è "
+        + "generata da una macchina.";
 
     private String licenze() {
         try (java.io.InputStream in = contesto.getAssets().open("licenze/voce-lettore.txt")) {
@@ -189,7 +190,7 @@ final class PonteLettore implements VoceLettore.Casa, Sintesi.Casa {
     String dettagli() {
         VociNaturali.Riga p = voce.adesso();
         return "Voce del Lettore: " + p.stato + (p.motivo.isEmpty() ? "" : " (" + p.motivo + ")")
-            + ", fili " + fili() + ", passi " + andatura.passi()
+            + ", thread di elaborazione " + fili() + ", passi " + andatura.passi()
             + ", collaudo " + memo.getFloat("rapporto", 0) + ", adesso " + andatura.media()
             + (voce.guasto().isEmpty() ? "" : "\n  guasto: " + voce.guasto());
     }
@@ -198,7 +199,7 @@ final class PonteLettore implements VoceLettore.Casa, Sintesi.Casa {
         JSObject j = new JSObject();
         j.put("id", x.id);
         j.put("nome", x.id);
-        j.put("etichetta", "Voce del Lettore");
+        j.put("etichetta", "Voci del Lettore");
         j.put("stato", x.stato);
         j.put("motivo", x.motivo);
         if (x.percento >= 0) j.put("percento", x.percento);

@@ -82,7 +82,7 @@ public class VociTest {
     @Test public void leOttoVociDiGoogle() {
         String[][] attese = {{"02", "Donna, tono medio"}, {"04", "Uomo, tono medio-alto"}, {"05", "Uomo, tono basso"},
             {"08", "Donna, tono basso"}, {"11", "Uomo, voce giovane"}, {"12", "Donna, tono medio-alto"},
-            {"13", "Uomo, tono medio"}, {"16", "Donna, tono medio-basso"}, {"20", "Voce generativa 20"}};
+            {"13", "Uomo, tono medio"}, {"16", "Donna, tono medio-basso"}, {"20", "Voce naturale 20"}};
         for (String[] a : attese) {
             Voci.Voce v = voce("it-it-x-star" + a[0] + "-local", "it", 300, false, false);
             assertEquals(a[1] + " — predefinita", Voci.elenco(Collections.singletonList(v), "", false).get(0).etichetta);

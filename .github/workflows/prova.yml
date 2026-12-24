@@ -34,6 +34,9 @@ jobs:
       - name: Dipendenze
         run: npm ci
 
+      - name: La pagina incorporata è quella di questa versione
+        run: .github/controlla-pagina.sh
+
       - name: Sincronizza web → android
         run: npx cap sync android
 
@@ -41,18 +44,53 @@ jobs:
         run: cd android && chmod +x gradlew && ./gradlew assembleDebug testDebugUnitTest lintDebug --no-daemon --stacktrace --continue
 
       # La stessa variante che pubblica build.yml (lintVital compreso), firmata con una chiave usa e
-      # getta fatta qui: quella vera non serve e non si tocca. L'APK non si conserva.
-      - name: Variante di pubblicazione
+      # getta fatta qui: quella vera non serve e non si tocca. L'APK non si conserva. Il controllo
+      # della firma deve rifiutarla e accettare l'APK pubblico della build-35.
+      - name: Variante di pubblicazione e controlli
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           KEYSTORE_PASS=$(openssl rand -hex 16)
           export KEYSTORE_PASS
           keytool -genkeypair -keystore android/app/lettore.p12 -storetype PKCS12 -alias lettore \
             -keyalg RSA -keysize 2048 -validity 1 -dname "CN=prova" \
             -storepass:env KEYSTORE_PASS -keypass:env KEYSTORE_PASS
-          cd android && ./gradlew assembleRelease --no-daemon --stacktrace
-          ls -l app/build/outputs/apk/release/app-release.apk
-          "$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner" verify app/build/outputs/apk/release/app-release.apk
-          rm -f app/lettore.p12
+          (cd android && ./gradlew assembleRelease --no-daemon --stacktrace)
+          rm -f android/app/lettore.p12
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          ls -l "$APK"
+          "$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner" verify "$APK"
+          .github/controlla-librerie.sh "$APK" "arm64-v8a"
+          .github/controlla-mlkit.sh "$APK" assente
+          .github/controlla-pagina.sh "$APK"
+          if .github/controlla-firma.sh "$APK"; then echo "il controllo della firma accetta qualsiasi chiave"; exit 1; fi
+          gh release download build-35 -R "$GITHUB_REPOSITORY" -p lettore.apk -O "$RUNNER_TEMP/build-35.apk"
+          .github/controlla-firma.sh "$RUNNER_TEMP/build-35.apk"
+
+      - name: Librerie native della prova
+        run: |
+          .github/controlla-librerie.sh android/app/build/outputs/apk/debug/app-debug.apk "arm64-v8a x86_64"
+          .github/controlla-mlkit.sh android/app/build/outputs/apk/debug/app-debug.apk assente
+
+      - name: APK di prova
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-prova
+          path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 7
+
+      # La variante con le voci di Google, per il telefono dell'autore: mai sul sito né come release.
+      - name: Compila e prova con le voci di Google (-PvociGoogle)
+        run: |
+          cd android && ./gradlew assembleDebug testDebugUnitTest lintDebug -PvociGoogle --no-daemon --stacktrace --continue
+          ../.github/controlla-mlkit.sh app/build/outputs/apk/debug/app-debug.apk presente
+
+      - name: APK di prova con le voci di Google
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-prova-voci-google
+          path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 7
 
       - name: Rapporti
         if: always()
@@ -63,20 +101,6 @@ jobs:
             android/app/build/reports/**
             android/app/build/test-results/**
           if-no-files-found: ignore
-
-      - name: APK di prova
-        uses: actions/upload-artifact@v4
-        with:
-          name: apk-prova
-          path: android/app/build/outputs/apk/debug/*.apk
-          retention-days: 7
-
-      # Quanto pesa l'APK che si pubblica: stessa variante, senza firma
-      - name: Librerie native e peso
-        run: |
-          .github/controlla-librerie.sh android/app/build/outputs/apk/debug/app-debug.apk "arm64-v8a x86_64"
-          cd android && ./gradlew packageRelease --no-daemon --stacktrace -PsenzaFirma
-          cd .. && .github/controlla-librerie.sh "$(ls android/app/build/outputs/apk/release/*.apk)" "arm64-v8a"
 
   # La voce del Lettore vera (libreria nativa, modello, AudioTrack) e il servizio di lettura, su un
   # Android vero. L'emulatore non dice niente su velocità, calore e batteria di un telefono.

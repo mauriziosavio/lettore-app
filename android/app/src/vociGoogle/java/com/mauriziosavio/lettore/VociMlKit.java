@@ -25,8 +25,8 @@ import kotlinx.coroutines.BuildersKt;
 import kotlinx.coroutines.CoroutineScope;
 
 /**
- * L'UNICA classe che tocca ML Kit (genai-text-to-speech, alpha): si crea solo da Android 11
- * in su, dietro {@link PonteVoci}. Le funzioni "suspend" di Kotlin si chiamano da Java con
+ * L'UNICA classe che tocca ML Kit (genai-text-to-speech, alpha). Entra nell'APK solo con
+ * -PvociGoogle; {@link PonteVoci} la cerca per nome e la crea solo da Android 11 in su. Le funzioni "suspend" di Kotlin si chiamano da Java con
  * runBlocking: niente Kotlin nel progetto, e interrompere il thread annulla la richiesta.
  *
  * Cose verificate nella libreria 1.0.0-alpha2:
@@ -93,7 +93,7 @@ final class VociMlKit implements ServizioVoci {
                     .append(" motivo=").append(r.getUnavailableReason());
             }
         }
-        ultimeVoci = l.size() + " offerte" + g;
+        ultimeVoci = (l.size() == 1 ? "1 voce disponibile" : l.size() + " voci disponibili") + g;
         return l;
     }
 
@@ -121,7 +121,7 @@ final class VociMlKit implements ServizioVoci {
             VoiceInfo v = trova(s, nome);
             if (v == null) return ultimoScarico = nome + ": voce non più offerta";
             long[] totali = {0};
-            String[] esito = {"finito senza dire com'è andata"};
+            String[] esito = {"download terminato senza conferma"};
             VociMlKit.<Unit>aspetta((scope, c) -> s.download(v).collect((passo, k) -> {
                 if (passo instanceof DownloadStatus.DownloadStarted) {
                     totali[0] = ((DownloadStatus.DownloadStarted) passo).getBytesToDownload();
