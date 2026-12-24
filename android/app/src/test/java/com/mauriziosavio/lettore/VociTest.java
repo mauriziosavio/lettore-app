@@ -74,4 +74,13 @@ public class VociTest {
             assertEquals(a[1] + " — predefinita", Voci.elenco(Collections.singletonList(v), "", false).get(0).etichetta);
         }
     }
+
+    /** 11,8 secondi di modello, a 70 ms per lettera; più lenti si taglia prima, più veloci no. */
+    @Test public void ilTettoDelleGenerativeAOgniVelocita() {
+        assertEquals(150, Voci.limiteGenerative(1f));
+        assertEquals(150, Voci.limiteGenerative(1.75f));
+        assertEquals(131, Voci.limiteGenerative(0.8f));
+        for (float v : new float[]{0.5f, 0.8f, 0.9f, 1f, 1.5f})
+            org.junit.Assert.assertTrue(v + "×", Voci.limiteGenerative(v) * 70 / Marcatori.ritmo(v) < 11_800);
+    }
 }

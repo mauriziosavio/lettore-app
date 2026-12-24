@@ -75,6 +75,21 @@ final class Regole {
             && chiave.equals(chiaveQui) && versione.equals(versioneQui);
     }
 
+    enum Attesa { NORMALE, TIENI, BASTA }
+
+    /**
+     * In attesa che l'audio torni libero (telefonata) da ms millisecondi: che fare. Android 16
+     * toglie dal primo piano un lettore fermo da 10 minuti (MediaSessionRecord
+     * USER_TEMPORARILY_ENGAGED, poi ActiveServices.notifyInactiveMediaForegroundService): il
+     * processo si può congelare, e a telefonata finita la lettura non ripartirebbe. Conta solo
+     * lo stato della sessione: da un po' prima dei 10 minuti si dichiara "in caricamento", che
+     * vale come attivo ed è vero, si riparte da soli. Dopo due ore non si aspetta più.
+     */
+    static Attesa attesa(long ms) {
+        return ms >= 2 * 60 * 60_000L ? Attesa.BASTA : ms >= ATTESA_PASSO ? Attesa.TIENI : Attesa.NORMALE;
+    }
+    static final long ATTESA_PASSO = 5 * 60_000L;
+
     /** Impronta del contenuto: un libro già sul disco non si riscrive a ogni ▶. */
     static long impronta(java.util.List<String> frasi, int[] pagine, int[] pause, java.util.List<String> capT,
                          int[] capI, int[] capP, byte[] copertina, String... altro) {

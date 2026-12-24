@@ -498,7 +498,7 @@ public class LetturaServicePlugin extends Plugin {
                     @Override public void onError(String id) { anteprima.suErrore(id); }
                     @Override public void onError(String id, int code) { anteprima.suErrore(id); }
                 });
-                int limite = generativa ? Voci.LIMITE_GENERATIVE : Voci.LIMITE_CLASSICHE;
+                int limite = generativa ? Voci.limiteGenerative(rate) : Voci.LIMITE_CLASSICHE;
                 for (int da = 0, k = 0; da < testo.length(); k++) {
                     int a = Brani.fine(testo, da, limite);
                     String parte = testo.substring(da, a);

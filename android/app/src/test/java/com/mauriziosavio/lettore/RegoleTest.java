@@ -110,4 +110,14 @@ public class RegoleTest {
         assertFalse(Regole.clienteAmmesso("com.esempio.curiosa"));
         assertFalse(Regole.clienteAmmesso(null));
     }
+
+    /** Una telefonata lunga: ci si dichiara attivi prima dei 10 minuti di Android 16. */
+    @Test public void telefonataLunga() {
+        assertEquals(Regole.Attesa.NORMALE, Regole.attesa(0));
+        assertEquals("un avviso del navigatore non cambia niente", Regole.Attesa.NORMALE, Regole.attesa(3_000));
+        assertEquals("al primo controllo", Regole.Attesa.TIENI, Regole.attesa(Regole.ATTESA_PASSO));
+        assertTrue(Regole.ATTESA_PASSO < 10 * 60_000L);
+        assertEquals(Regole.Attesa.TIENI, Regole.attesa(60 * 60_000L));
+        assertEquals(Regole.Attesa.BASTA, Regole.attesa(2 * 60 * 60_000L));
+    }
 }

@@ -15,6 +15,14 @@ final class Voci {
     static final int LIMITE_GENERATIVE = 150;  // circa 11 secondi di parlato per brano
     static final int LIMITE_CLASSICHE = 3900;  // Android ne accetta 4000
 
+    /** Quanto può pesare un brano generativo alla velocità chiesta. Il tetto di 11,8 secondi è del
+     *  modello, che parla sempre a 1× (la velocità si applica dopo, all'audio già fatto): più
+     *  veloci non se ne guadagna. Più lenti si accorcia lo stesso, così il brano sta sotto il
+     *  tetto anche se un giorno contasse l'audio che esce. */
+    static int limiteGenerative(float velocita) {
+        return Math.round(LIMITE_GENERATIVE * Math.min(1f, Marcatori.ritmo(velocita)));
+    }
+
     /** Quello che ci serve sapere di android.speech.tts.Voice. */
     static final class Voce {
         final String nome, lingua;

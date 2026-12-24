@@ -221,7 +221,7 @@ final class MotoreSistema implements MotoreVoce {
 
     @Override public boolean italiano() { return italiano; }
     @Override public boolean delicata() { return generativa; }
-    @Override public int limite() { return generativa ? Voci.LIMITE_GENERATIVE : Voci.LIMITE_CLASSICHE; }
+    @Override public int limite() { return generativa ? Voci.limiteGenerative(rate) : Voci.LIMITE_CLASSICHE; }
 
     @Override
     public boolean ripiega() {

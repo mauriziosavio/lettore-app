@@ -115,6 +115,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
     private volatile String versione = "";
     private int posFredda = 0, paginaFredda = 0; // segnalibro, finché non c'è un libro in memoria
     private boolean inRipresa = false;
+    private long attesaDa = 0;       // da quando si aspetta che finisca la telefonata (0 = non si aspetta)
     private int caricamento = 0;     // ogni pausa, stop o libro nuovo annulla la ripresa in corso dal disco
     private int posPrima = -1;       // dov'era la lettura prima dell'ultimo salto da Auto
     private CollegamentoAuto auto;
@@ -625,7 +626,10 @@ public class ReadingService extends MediaBrowserServiceCompat {
     private void focusCambiato(int f) {
         main.post(() -> {
             try {
-                if (f == AudioManager.AUDIOFOCUS_LOSS) regia.focusPerso();
+                if (f == AudioManager.AUDIOFOCUS_LOSS) {
+                    regia.focusPerso();
+                    if (attesaDa != 0) refresh(); // non si aspetta più: lo dicano anche sessione e notifica
+                }
                 else if (f == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
                         || f == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) regia.focusSospeso();
                 else if (f == AudioManager.AUDIOFOCUS_GAIN) regia.focusTornato();
@@ -690,6 +694,9 @@ public class ReadingService extends MediaBrowserServiceCompat {
         if (regia.haLibro()) { saltaA(a, pg); return; }
         final int mia = ++caricamento;
         inRipresa = true;
+        /* ▶ dalle cuffie a schermo spento: Android tiene sveglia la CPU solo finché consegna il
+           tasto, non mentre qui si legge il libro dal disco. Poi ci pensa refresh() */
+        try { if (wakeLock != null) wakeLock.acquire(30_000); } catch (Throwable ignored) { }
         new Thread(() -> {
             try {
                 java.io.File f = new java.io.File(getFilesDir(), LIBRO_FILE);
@@ -1141,6 +1148,8 @@ public class ReadingService extends MediaBrowserServiceCompat {
      *  comandi valgono. */
     private void pubblicaStato() {
         final boolean playing = regia.suona();
+        final boolean tieni = attesaDa != 0
+            && Regole.attesa(SystemClock.elapsedRealtime() - attesaDa) == Regole.Attesa.TIENI;
         try {
             if (session == null) return;
             session.setPlaybackState(new PlaybackStateCompat.Builder()
@@ -1153,15 +1162,33 @@ public class ReadingService extends MediaBrowserServiceCompat {
                    "Chiudi" deve stare qui, quello della notifica viene ignorato */
                 .addCustomAction(new PlaybackStateCompat.CustomAction.Builder(
                     "CHIUDI", "Chiudi", R.drawable.ic_chiudi).build())
-                .setState(playing ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED,
+                .setState(playing ? PlaybackStateCompat.STATE_PLAYING
+                        : tieni ? PlaybackStateCompat.STATE_BUFFERING : PlaybackStateCompat.STATE_PAUSED,
                     PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, playing ? 1f : 0f)
                 .build());
         } catch (Throwable ignored) { }
     }
 
+    /** Ogni 5 minuti di attesa del focus: vedi {@link Regole#attesa}. */
+    private final Runnable passoAttesa = this::controllaAttesa;
+
+    private void controllaAttesa() {
+        if (distrutto || attesaDa == 0) return;
+        if (Regole.attesa(SystemClock.elapsedRealtime() - attesaDa) == Regole.Attesa.BASTA) { pausa(); return; }
+        pubblicaStato();
+        main.postDelayed(passoAttesa, Regole.ATTESA_PASSO);
+    }
+
     private void refresh() {
         if (distrutto) return; // mai riacquisire notifica/wake lock/focus dopo onDestroy
         final boolean playing = regia.suona();
+        if (!regia.attesaFocus()) {
+            attesaDa = 0;
+            main.removeCallbacks(passoAttesa);
+        } else if (attesaDa == 0) {
+            attesaDa = SystemClock.elapsedRealtime();
+            main.postDelayed(passoAttesa, Regole.ATTESA_PASSO);
+        }
         String sub;
         int pg = pagineCorrente();
         ultimaPagina = pg;
@@ -1225,11 +1252,15 @@ public class ReadingService extends MediaBrowserServiceCompat {
                     startForeground(NOTIFICATION_ID, n);
                 }
             }
-        } catch (Throwable ignored) { }
-        try { // CPU sveglia solo mentre legge davvero
+        } catch (Throwable t) {
+            /* Android non dà (più) il primo piano: almeno la notifica dica il vero, "in pausa"
+               col segno al suo posto e il ▶ per riprendere */
+            try { getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, n); } catch (Throwable ignored) { }
+        }
+        try { // CPU sveglia solo mentre legge davvero, o mentre ricarica il libro per leggerlo
             if (wakeLock != null) {
                 if (playing) wakeLock.acquire(6 * 60 * 60 * 1000L);
-                else if (wakeLock.isHeld()) wakeLock.release();
+                else if (!inRipresa && wakeLock.isHeld()) wakeLock.release();
             }
         } catch (Throwable ignored) { }
         if (!playing && !regia.attesaFocus()) lasciaFocus(); // in attesa resta prenotato: è il GAIN a risvegliarci
