@@ -108,7 +108,7 @@ public class VoceVeraTest {
         MotoreNeurale m = new MotoreNeurale(new SintesiSherpa(PonteLettore.di(c)), () -> spia[0] = new Spia(),
             main::post, r -> new Thread(r, "voce-neurale"), new Andatura(Andatura.PASSI) {
                 @Override synchronized boolean basta() { return false; } // l'emulatore può essere lento
-            }, 4);
+            }, SystemClock::elapsedRealtime, 4);
         long inizio = SystemClock.elapsedRealtime();
         main.post(() -> {
             m.ascolta(new MotoreVoce.Ascolto() {

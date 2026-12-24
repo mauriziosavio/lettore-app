@@ -100,13 +100,13 @@ public class ReadingService extends MediaBrowserServiceCompat {
     private static volatile long suDisco = 0; // impronta del libro già scritto in libro.json
 
     private final Handler main = new Handler(Looper.getMainLooper());
+    private MotoreNeurale neurale; // la voce del Lettore, se scaricata e scelta
+    private MotoreDoppio motori;   // quella e motore insieme, uno alla volta
     private PowerManager.WakeLock wakeLock;
     private MediaSessionCompat session;
     private AudioFocusRequest afr;
     private volatile boolean distrutto = false; // onDestroy avvenuto: niente più lavoro
-    private MotoreSistema sistema;
-    private MotoreNeurale neurale; // la voce del Lettore, se scaricata e scelta
-    private MotoreDoppio motore;
+    private MotoreSistema motore;
     private Regia regia;
 
     private int[] pagine;
@@ -333,11 +333,11 @@ public class ReadingService extends MediaBrowserServiceCompat {
     static String voceInUso() {
         try {
             ReadingService s = instance;
-            return s != null && s.motore != null ? s.inUso() : "";
+            return s != null && s.motori != null ? s.inUso() : "";
         } catch (Throwable ignored) { return ""; }
     }
 
-    private String inUso() { return motore.neurale() ? VociLettore.nomeDi(neurale.voce()) : sistema.inUso(); }
+    private String inUso() { return motori.neurale() ? VociLettore.nomeDi(neurale.voce()) : motore.inUso(); }
 
     /** La voce del Lettore scelta tempo fa è (di nuovo) sul telefono: si riparte con quella. */
     static void riapplicaVoce() {
@@ -371,10 +371,10 @@ public class ReadingService extends MediaBrowserServiceCompat {
     @Override
     public void onCreate() {
         super.onCreate();
-        sistema = new MotoreSistema(this, main);
+        motore = new MotoreSistema(this, main);
         neurale = PonteLettore.di(this).motore(main);
-        motore = new MotoreDoppio(sistema, neurale, PonteLettore.di(this)::vocePerLeggere, neurale::voce);
-        regia = new Regia(motore, new Regia.Orologio() {
+        motori = new MotoreDoppio(motore, neurale, PonteLettore.di(this)::vocePerLeggere, neurale::voce);
+        regia = new Regia(motori, new Regia.Orologio() {
             @Override public long adesso() { return SystemClock.elapsedRealtime(); }
             @Override public void tra(Runnable r, long ms) { main.postDelayed(r, ms); }
             @Override public void togli(Runnable r) { main.removeCallbacks(r); }
@@ -1321,7 +1321,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
         try { statFerma(); } catch (Throwable ignored) { }
         // dopo il salvataggio: via tutte le lambda in coda (parla, avanzamenti, timer, guardia)
         try { main.removeCallbacksAndMessages(null); } catch (Throwable ignored) { }
-        try { sistema.distruggi(); } catch (Throwable ignored) { }
+        try { motore.distruggi(); } catch (Throwable ignored) { }
         try { neurale.chiudi(); } catch (Throwable ignored) { }
         lasciaFocus();
         try { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); } catch (Throwable ignored) { }

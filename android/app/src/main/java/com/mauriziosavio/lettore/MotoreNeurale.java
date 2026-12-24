@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadFactory;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -79,6 +80,7 @@ final class MotoreNeurale implements MotoreVoce {
     private final Executor principale;
     private final ThreadFactory fili;
     private final Andatura andatura;
+    private final LongSupplier orologio; // elapsedRealtime
 
     /* solo dal thread principale */
     private Ascolto ascolto;
@@ -105,12 +107,14 @@ final class MotoreNeurale implements MotoreVoce {
     private volatile String guasto = "";
     int sonno = 250;                     // ms: ogni quanto, al più, si guarda l'uscita (le prove lo accorciano)
 
-    MotoreNeurale(Sintesi s, Supplier<Uscita> uscite, Executor principale, ThreadFactory fili, Andatura a, int voce) {
+    MotoreNeurale(Sintesi s, Supplier<Uscita> uscite, Executor principale, ThreadFactory fili, Andatura a,
+                  LongSupplier orologio, int voce) {
         sintesi = s;
         this.uscite = uscite;
         this.principale = principale;
         this.fili = fili;
         andatura = a;
+        this.orologio = orologio;
         this.voce = voce;
     }
 
@@ -448,11 +452,12 @@ final class MotoreNeurale implements MotoreVoce {
         if (segni.isEmpty()) return;
         long usciti = u.usciti();
         final int g = gen;
+        final long ora = orologio.getAsLong();
         for (Segno s; (s = segni.peek()) != null && s.a <= usciti; ) {
             final Segno q = segni.poll();
             avvisa(g, a -> {
-                if (q.tipo == INIZIO) a.suInizio(q.id);
-                else if (q.tipo == FINE) a.suFine(q.id);
+                if (q.tipo == INIZIO) a.suInizio(q.id, ora);
+                else if (q.tipo == FINE) a.suFine(q.id, ora);
                 else a.suParola(q.id, q.car);
             });
         }

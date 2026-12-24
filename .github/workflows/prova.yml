@@ -37,13 +37,6 @@ jobs:
       - name: Compila, prove unitarie, lint
         run: cd android && chmod +x gradlew && ./gradlew assembleDebug testDebugUnitTest lintDebug --no-daemon --stacktrace --continue
 
-      # Quanto pesa l'APK che si pubblica: stessa variante, senza firma
-      - name: Librerie native e peso
-        run: |
-          .github/controlla-librerie.sh android/app/build/outputs/apk/debug/app-debug.apk "arm64-v8a x86_64"
-          cd android && ./gradlew packageRelease --no-daemon --stacktrace -PsenzaFirma
-          cd .. && .github/controlla-librerie.sh "$(ls android/app/build/outputs/apk/release/*.apk)" "arm64-v8a"
-
       - name: Rapporti
         if: always()
         uses: actions/upload-artifact@v4
@@ -60,6 +53,13 @@ jobs:
           name: apk-prova
           path: android/app/build/outputs/apk/debug/*.apk
           retention-days: 7
+
+      # Quanto pesa l'APK che si pubblica: stessa variante, senza firma
+      - name: Librerie native e peso
+        run: |
+          .github/controlla-librerie.sh android/app/build/outputs/apk/debug/app-debug.apk "arm64-v8a x86_64"
+          cd android && ./gradlew packageRelease --no-daemon --stacktrace -PsenzaFirma
+          cd .. && .github/controlla-librerie.sh "$(ls android/app/build/outputs/apk/release/*.apk)" "arm64-v8a"
 
   # La voce del Lettore vera (libreria nativa, modello, AudioTrack) e il servizio di lettura, su un
   # Android vero. L'emulatore non dice niente su velocità, calore e batteria di un telefono.

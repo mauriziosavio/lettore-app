@@ -98,6 +98,7 @@ abstract class BancoNeurale {
     final List<String> eventi = new ArrayList<>();
     final List<Altoparlante> uscite = Collections.synchronizedList(new ArrayList<>());
     volatile boolean uscitaRotta = false;
+    volatile java.util.function.LongSupplier ora = () -> 0;
     Modello modello;
     Andatura andatura;
     MotoreNeurale motore;
@@ -126,7 +127,7 @@ abstract class BancoNeurale {
             t.setDaemon(true);
             fili.add(t);
             return t;
-        }, andatura, 4);
+        }, andatura, () -> ora.getAsLong(), 4);
         m.sonno = 2;
         return m;
     }

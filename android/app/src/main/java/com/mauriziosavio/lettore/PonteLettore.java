@@ -9,6 +9,7 @@ import android.os.Handler;
 import android.os.PowerManager;
 import android.os.Process;
 import android.os.StatFs;
+import android.os.SystemClock;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -67,7 +68,7 @@ final class PonteLettore implements VoceLettore.Casa, SintesiSherpa.Casa {
         return new MotoreNeurale(new SintesiSherpa(this), UscitaAudio::new, main::post, r -> new Thread(() -> {
             try { Process.setThreadPriority(Process.THREAD_PRIORITY_FOREGROUND); } catch (Throwable ignored) { }
             r.run();
-        }, "voce-neurale"), andatura, 0);
+        }, "voce-neurale"), andatura, SystemClock::elapsedRealtime, 0);
     }
 
     private synchronized void guardaTemperatura() {

@@ -24,6 +24,7 @@ public class RegiaNeuraleTest extends BancoNeurale {
 
     @Before public void montaRegia() {
         orologio = new OrologioFinto();
+        ora = orologio::adesso;
         sistema = new MotoreFinto(orologio);
         casa = new CasaFinta();
         doppio = new MotoreDoppio(sistema, motore, () -> scelta, motore::voce);
