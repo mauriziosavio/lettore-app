@@ -1055,8 +1055,8 @@
       <p class="nota">Se la voce legge male un nome o una sigla, scrivi qui come deve pronunciarla.</p>
       <div id="pronList"></div>
       <div class="opzRow pronNuova" style="margin-top:10px">
-        <input id="pronDa" type="text" placeholder="Scritto (es. Dr.)" autocapitalize="off" aria-label="Come è scritto">
-        <input id="pronA" type="text" placeholder="Letto (es. dottor)" autocapitalize="off" aria-label="Come va letto">
+        <input id="pronDa" type="text" placeholder="Scritto (es. Dr.)" maxlength="200" autocapitalize="off" aria-label="Come è scritto">
+        <input id="pronA" type="text" placeholder="Letto (es. dottor)" maxlength="400" autocapitalize="off" aria-label="Come va letto">
         <button id="pronAdd" type="button">Aggiungi</button>
       </div>
     </div>
@@ -1405,15 +1405,53 @@ const GUAI={ // perché il servizio nativo si è fermato, detto a chi ascolta
   lingua:"La sintesi vocale del telefono non ha la voce italiana. Installala da Impostazioni → Sintesi vocale."
 };
 let chiaveServizio=null; // il libro che il servizio nativo ha in mano ("" = nessuno, null = non si sa)
-/* Una pausa può arrivare dopo il salto successivo. Conta l'ultimo comando
-   per QUEL libro, anche al rientro. Gli APK precedenti non mandano il passo. */
-let passo=0;
+/* Il punto di lettura non torna MAI indietro per una risposta arrivata tardi. Tre difese:
+   - passo: cresce a ogni comando per QUEL libro; eventi e getPos con un passo più vecchio
+     si scartano (gli APK precedenti non lo mandano);
+   - mosse: cresce a ogni gesto (comando, ▶, ⏸, ripristino). Chi aspetta una risposta se lo
+     segna prima: se intanto è cambiato la risposta non vale (⏸ non ha passo);
+   - daAllineare: libri col punto ripristinato che il servizio non ha ancora ricevuto. */
+let passo=0, mosse=0;
 const passi=new Map();
-function prossimoPasso(k){passi.set(k,++passo); return passo;}
+function prossimoPasso(k){passi.set(k,++passo); mosse++; return passo;}
 function superato(d){
   if(!d||!Number.isSafeInteger(d.passo))return false;
   passo=Math.max(passo,d.passo);
   return d.passo<(passi.get(d.chiave??book?.key)||0);
+}
+/* resta in memoria: la pagina può essere ricreata prima che il servizio risponda */
+const ALLINEA="lettore:allinea";
+const daAllineare=new Set((()=>{try{const l=JSON.parse(localStorage.getItem(ALLINEA)||"[]");return Array.isArray(l)?l:[];}catch(e){return [];}})());
+function salvaAllinea(){try{localStorage.setItem(ALLINEA,JSON.stringify([...daAllineare]));}catch(e){}}
+function allineato(k){if(daAllineare.delete(k))salvaAllinea();}
+/* p = quello che dice il servizio (evento o getPos). true = per quel libro ha ancora il punto di prima */
+function inSospeso(p){
+  const k=p?.chiave;
+  if(!k||!daAllineare.has(k))return false;
+  if(p.playing||p.azione==="pos"||p.azione==="parola"){allineato(k);return false;} // lo si sta ascoltando: vince l'ascolto
+  allinea(); return true;
+}
+let allineando=null, tentativi=0;
+function allinea(){
+  if(allineando||!CAP||!daAllineare.size)return allineando;
+  const entro=p=>Promise.race([p,new Promise((ok,no)=>setTimeout(no,3000))]);
+  return allineando=(async()=>{
+    try{
+      let p=null;
+      for(let giro=0;giro<3&&!p;giro++){const visto=mosse, x=await entro(CAP.LetturaService.getPos()); if(mosse===visto)p=x;}
+      if(!p)throw new Error("senza risposta");
+      superato(p); // il passo del servizio può essere più avanti del nostro
+      const k=p.chiave;
+      daAllineare.forEach(x=>{if(x!==k)daAllineare.delete(x);}); salvaAllinea(); // il servizio ha in mano un libro solo
+      if(!daAllineare.has(k))return;
+      if(!p.playing){
+        const a=await alNativo(k);
+        if(!daAllineare.has(k))return; // intanto un comando dell'utente
+        await entro(CAP.LetturaService.salta({chiave:k,a,leggi:false,passo:prossimoPasso(k)}));
+      }
+      allineato(k);
+    }catch(e){if(++tentativi<6)setTimeout(allinea,5000);}
+  })().finally(()=>{allineando=null;});
 }
 function caricaVociApp(avvio){
   /* la voce salvata va ridetta al servizio: lo fa la richiesta che arriva per ultima, anche se non è questa */
@@ -1499,12 +1537,14 @@ if(CAP){ /* nell'APK le voci sono quelle del TTS di Android: le chiediamo al plu
       if(!d)return;
       if(d.azione==="scaricamento"&&d.id==="lettore-it"){vlNotizia(d);return;} // indipendente dal libro
       if(["pos","stato","parola","timer"].includes(d.azione)&&superato(d))return;
+      if(d.azione==="timer")timerCambi++;
       if(typeof d.chiave==="string")chiaveServizio=d.chiave;
       if(d.azione==="file"){arrivaFile(d);return;}
       if(d.azione==="timer"){ // si è fermato da solo, a fine frase o a fine capitolo, qualunque libro leggesse
         if(d.capitolo?sleepCap:sleepAt)timerFatto(true);
         return;
       }
+      if(["pos","stato","parola"].includes(d.azione)&&inSospeso(d))d={...d,i:undefined}; // vale lo stato, non il punto
       /* ogni evento dice di QUALE libro parla: se il servizio ha ancora in
          mano un altro libro (appena cambiato dalla libreria), le sue posizioni
          non devono finire sul libro aperto. Chiave assente = APK vecchio: vale. */
@@ -2040,6 +2080,7 @@ let sleepUltimo=null; // {min,quando}: il timer che ha appena fermato la lettura
 /* I secondi rimasti non dicono quanti minuti riproporre. Il servizio
    ricorda anche la scadenza persa mentre la pagina non c'era. */
 let timerNativo=false, ultimaScadenza=0;
+let timerCambi=0; // un timer scelto o scaduto mentre si aspettava getPos è più nuovo della risposta
 function timerDaServizio(p){
   if(!p||typeof p.timer!=="number")return;
   const ora=Date.now(), f=p.timerFinito;
@@ -2065,6 +2106,7 @@ function sleepChip(){
   sleepBtn.setAttribute("aria-label","Timer di spegnimento"+(min?": mancano "+testo:sleepCap?": alla fine del capitolo":""));
 }
 function setSleep(min,quiet){ // minuti, "cap" = alla fine del capitolo, 0 = spento
+  timerCambi++;
   sleepCap=min==="cap"; sleepMin=sleepCap?0:+min||0; sleepUltimo=null;
   ultimaScadenza=Date.now();
   sleepAt=sleepMin>0?Date.now()+sleepMin*60000:0;
@@ -2073,14 +2115,18 @@ function setSleep(min,quiet){ // minuti, "cap" = alla fine del capitolo, 0 = spe
   if(!quiet)toast(sleepCap?"La lettura si fermerà da sola alla fine del capitolo."
     :sleepMin>0?"La lettura si fermerà da sola tra "+sleepMin+" minuti, a fine frase.":"Timer di spegnimento annullato.");
 }
-/* Solo due titoli consecutivi si uniscono: basta una frase di corpo
-   dopo il titolo per poter fermarsi, come in Regole.fineCapitolo. */
+/* Un capitolo ha almeno una frase di corpo: etichetta e nome, «Parte prima» e il suo
+   primo capitolo o il frontespizio non ne chiudono uno. */
 function fineCapitoloA(i){
   if(i>=sents.length-1)return true;
   let lo=0,hi=capitoli.length-1;
   while(lo<=hi){
     const m=(lo+hi)>>1, c=capitoli[m].i;
-    if(c===i+1)return m?c-capitoli[m-1].i>1:c>0;
+    if(c===i+1){
+      let p=m-1; while(p>=0&&capitoli[p].i>=c)p--;
+      for(let j=i;j>=(p<0?0:capitoli[p].i);j--)if(!sents[j].tit)return true;
+      return false;
+    }
     if(c<i+1)lo=m+1; else hi=m-1;
   }
   return false;
@@ -2088,6 +2134,12 @@ function fineCapitoloA(i){
 function ultimaDelCapitolo(i){ // la frase con cui finirà il capitolo in cui cade la i
   for(const c of capitoli)if(c.i>i&&fineCapitoloA(c.i-1))return c.i-1;
   return sents.length-1;
+}
+/* per ogni voce dell'indice, l'ultima frase del capitolo in cui cade: il servizio non sa di titoli */
+function finiCapitoli(){
+  const v=[]; let u=sents.length-1;
+  for(let m=capitoli.length-1;m>=0;m--){v[m]=u; const c=capitoli[m].i; if(c>0&&fineCapitoloA(c-1))u=c-1;}
+  return v;
 }
 function timSync(){
   const min=sleepAt>Date.now()?Math.max(1,Math.ceil((sleepAt-Date.now())/60000)):0, haCap=capitoli.length>0;
@@ -2119,6 +2171,7 @@ sleepChip();
 /* Il timer ha fermato la lettura: si spegne, lo si dice, e per un po' lo si ricorda */
 function timerFatto(dillo){
   if(!sleepAt&&!sleepCap)return;
+  timerCambi++;
   const cap=sleepCap; sleepUltimo=dillo?{min:cap?"cap":sleepMin||30,quando:Date.now()}:null;
   if(dillo)ultimaScadenza=sleepUltimo.quando;
   sleepAt=0; sleepCap=false; sleepChip();
@@ -2559,14 +2612,31 @@ function divisioneAltra(key){
   return altro.q;
 }
 async function segnaAltro(key,i){
-  if(!key||!(i>=0)||(book&&book.key===key)||!recenti().some(r=>r.key===key))return false;
+  if(!key||!(i>=0)||(book&&book.key===key)||daAllineare.has(key)||!recenti().some(r=>r.key===key))return false;
   const prima=passi.get(key), q=await divisioneAltra(key);
   if(prima!==passi.get(key))return false; // durante la lettura da IndexedDB è arrivato un salto
   if(!q||i>=q.seg.n||(book&&book.key===key))return false;
   const a=leggiAncora(key), n=q.seg.n;
+  /* un numero vecchio, senza àncora, che è già lì: con la data di oggi batterebbe una copia davvero più recente */
+  if(!a&&posNuda(key)===String(i))return false;
   if(a&&(q.raw?trova(a,q.raw,q.seg,q.stesse&&a.p>=0):a.n===n?a.i:-1)===i)return false; // è già lì, e il nostro è più preciso
   const p=q.raw?q.seg.p[i]:-1, o=q.raw?q.seg.o[i]:0;
   return scriviSegno(key,i,{v:q.v,i,n,q:Date.now(),p:q.stesse?p:-1,o,s:q.raw?frammento(q.raw,p,o):""});
+}
+
+/* Un numero senza àncora è contato come nella 18.07.33: lo si riporta al testo del libro */
+async function ancoraV1(key,pos){
+  const b=await idbReq("readonly",st=>st.get(key)).catch(()=>null);
+  if(!b||!Array.isArray(b.pars))return null;
+  const T=tabellaV1(b.pars);
+  return pos<T.n?{v:1,i:pos,n:T.n,p:T.p[pos],o:T.o[pos],s:frammento(b.pars,T.p[pos],T.o[pos])}:null;
+}
+/* il punto salvato di key, contato come lo conta il servizio */
+async function alNativo(key){
+  if(book&&book.key===key&&sents.length)return aNativo(idx);
+  const d=await divisioneAltra(key), pos=+posNuda(key)||0, a=leggiAncora(key);
+  if(!a||!d?.seg.n)return pos;
+  return d.raw?trova(a,d.raw,d.seg,d.stesse&&a.p>=0):Math.round(a.i/Math.max(1,a.n-1)*(d.seg.n-1));
 }
 
 /* ============================== extraction ============================== */
@@ -3286,7 +3356,16 @@ function rigaTabella(celle){
 const respiro=()=>new Promise(r=>setTimeout(r,0)); // lascia vivere lo schermo nei file enormi
 
 /* ============================== DOCX ============================== */
+/* I WebView vecchi non sanno scompattare («deflate-raw»): per i Word piccoli resta mammoth,
+   che fa da sé ma senza limiti sui byte scompattati, da cui il tetto sul file */
+function senzaDeflate(){try{new DecompressionStream("deflate-raw");return false;}catch(e){return true;}}
+const DOCX_RIPIEGO=10*1024*1024;
 async function extractDocx(arrayBuffer){
+  if(senzaDeflate()){
+    if(arrayBuffer.byteLength>DOCX_RIPIEGO)throw erroreZip("LimiteZip",(CAP?"Questo telefono":"Questo browser")+" apre solo documenti Word fino a 10 MB: "+(CAP?"aggiorna «Android System WebView» dal Play Store":"aggiornalo")+", oppure salva il documento come PDF.");
+    const r=await mammoth.extractRawText({arrayBuffer});
+    return {pars:r.value.split(/\n+/).map(pulisciTesto).filter(Boolean).map(text=>({text,page:null})),numPages:null};
+  }
   /* Il DOCX è uno ZIP: leggendo il documento direttamente i titoli si
      riconoscono dal corpo del carattere (w:sz) o dagli stili "Titolo", come
      nei PDF — molti libri Word non usano gli stili ma solo caratteri più
@@ -4918,7 +4997,7 @@ function etaAggiorna(){
 /* daFile: il libro viene da un file appena letto (in memoria può esserci l'estrazione
    di prima, a cui si riferisce il segnalibro). nativa: la frase a cui dice di essere
    il servizio, contata con la divisione della sua ultima consegna. */
-async function openBook(b,{announce,daNativo:dalServizio,daFile,nativa=-1}={announce:true}){
+async function openBook(b,{announce,daNativo:dalServizio,daFile,nativa=-1,avvio}={announce:true}){
   /* prima di buttare via il libro aperto, controlla che il nuovo abbia
      davvero qualcosa da leggere (PDF scansionati = solo immagini) */
   if(!b||!Array.isArray(b.pars)||!b.pars.some(p=>p&&!p.img&&typeof p.text==="string"&&/[A-Za-zÀ-ÿ0-9]/.test(p.text))){
@@ -4944,7 +5023,7 @@ async function openBook(b,{announce,daNativo:dalServizio,daFile,nativa=-1}={anno
     return false;
   }
   showState("reader");
-  if(sleepCap&&!capitoli.length)setSleep(0,true); // «Fine del capitolo» in un libro che non ne ha
+  if(sleepCap&&!capitoli.length&&!avvio)setSleep(0,true); // «Fine del capitolo» in un libro che non ne ha
   if("mediaSession" in navigator){
     try{navigator.mediaSession.metadata=new MediaMetadata({
       title:book.name,artist:"Lettore",album:"Lettura ad alta voce",
@@ -5005,6 +5084,13 @@ function chiediPassword(nome,sbagliata){
     if(sbagliata){inp.setAttribute("aria-invalid","true");setTimeout(()=>{$("pwErr").textContent="Password sbagliata: controlla maiuscole e minuscole e riprova.";},60);}
   });
 }
+/* Nome e misura non bastano a dire «è lo stesso file»: un manoscritto corretto può pesare uguale */
+async function improntaFile(file){
+  /* dei file enormi bastano inizio e fine (lì stanno indice e controlli): una seconda copia in memoria peserebbe */
+  const parte=file.size>32e6?new Blob([file.slice(0,2e6),file.slice(-2e6)]):file;
+  try{return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-1",await parte.arrayBuffer())),x=>x.toString(16).padStart(2,"0")).join("");}
+  catch(e){return "";}
+}
 let apertura=0; // l'ultima apertura chiesta vince: le precedenti ancora in corso si scartano
 async function handleFile(file){
   const mia=++apertura;
@@ -5060,7 +5146,7 @@ async function handleFile(file){
     let cover=ex.cover||null, coverGen=false;
     if(!cover&&ex.coverGrezza)cover=await rasterizza(ex.coverGrezza,COP_W,COP_H,"image/jpeg",.85);
     if(!cover){cover=await copertinaGenerata(nome,key);coverGen=true;}
-    const b={key,name:nome,pars:ex.pars,numPages:ex.numPages,cover,coverGen};
+    const b={key,name:nome,pars:ex.pars,numPages:ex.numPages,cover,coverGen,impronta:await improntaFile(file)};
     if(mia!==apertura)return;
     if(await openBook(b,{announce:true,daFile:true})&&!(await cacheBook(b))&&mia===apertura){
       toast("Il libro è aperto, ma la memoria del telefono non basta per conservarlo: la prossima volta riaprilo dal file.",6500);
@@ -5133,7 +5219,8 @@ function setIndex(i,opts){
      Le posizioni che arrivano DAL nativo non gli vengono rimandate indietro
      (l'eco faceva ricominciare la frase in corso). */
   if(CAP&&!playing&&!(opts&&opts.daNativo)&&book){
-    try{CAP.LetturaService.salta({a:aNativo(idx),leggi:false,chiave:book.key,passo:prossimoPasso(book.key)}).catch(()=>{});}catch(e){}
+    const k=book.key;
+    try{CAP.LetturaService.salta({a:aNativo(idx),leggi:false,chiave:k,passo:prossimoPasso(k)}).then(()=>allineato(k),()=>{});}catch(e){}
   }
 }
 
@@ -5281,7 +5368,7 @@ function improntaTesto(h,t){
 function datiVoce(){
   return {frasi:sents.map(s=>testoDaLeggere(s.t)||s.t),
     pause:sents.map((s,i)=>pausaIntera(s.t,s,sents[i+1])),
-    capitoli:capitoli.map(c=>({i:c.i,t:c.t,p:c.page||0})),capoversi:iniziCapoversi()};
+    capitoli:(f=>capitoli.map((c,k)=>({i:c.i,t:c.t,p:c.page||0,f:f[k]})))(finiCapitoli()),capoversi:iniziCapoversi()};
 }
 /* Impronta di ciò che riceve play, incluse le pause e i confini usati da
    Auto e dalla ripresa morbida. Niente copia JSON di tutto il romanzo. */
@@ -5290,31 +5377,43 @@ function versioneVoce(d=datiVoce()){
   for(let i=0;i<d.frasi.length;i++)h=Math.imul(improntaTesto(h,d.frasi[i])^d.pause[i],16777619);
   return h+"."+improntaTesto(h,JSON.stringify([d.capitoli,d.capoversi]));
 }
+/* ▶ non rifà il lavoro su tutto il libro finché testo, capitoli, pause e pronunce sono quelli */
+let pacco=null;
+function pacchettoVoce(){
+  const con=JSON.stringify([pausa,pron.map(r=>[r.da,r.a])]);
+  if(!pacco||pacco.frasi!==sents||pacco.capitoli!==capitoli||pacco.con!==con){
+    const dati=datiVoce(); pacco={frasi:sents,capitoli,con,dati,versione:versioneVoce(dati)};
+  }
+  return pacco;
+}
 let consegnata=""; // chiave e versione dell'ultimo libro consegnato in questa sessione
 function consegnaLibro(suo){
   const dolce=avviaDolce; avviaDolce=false;
-  const L=CAP.LetturaService, da=idx, dati=datiVoce(), versione=versioneVoce(dati), mio=consegnaLibro._n=(consegnaLibro._n||0)+1;
+  const L=CAP.LetturaService, da=idx, {dati,versione}=pacchettoVoce(), mio=consegnaLibro._n=(consegnaLibro._n||0)+1;
   const sigla=(book?book.key:"")+"\u0001"+versione;
-  const manda=()=>{
+  const manda=(a=da,d=dolce)=>{
+    const k=book?book.key:"";
     consegnata=sigla;
     L.play({
       ...dati, pagine:sents.map(s=>s.page||0),
-      da, rate:rate,
+      da:a, rate:rate,
       titolo:book?book.name:"Lettore",
       numPages:book&&book.numPages?book.numPages:0,
-      chiave:book?book.key:"", versione, passo:prossimoPasso(book?book.key:""),
+      chiave:k, versione, passo:prossimoPasso(k),
       /* dolce = ▶ dell'utente: dopo una pausa lunga riparte una frase prima, mai oltre l'inizio del capoverso */
-      dolce,
+      dolce:d,
       /* la copertina diventa l'album art su Auto, orologio e notifica */
       copertina:(book&&book.cover&&book.cover.startsWith("data:image"))?book.cover:""
-    }).catch(()=>{});
+    }).then(()=>allineato(k),()=>{});
     if(book)registraConsegna(); // da qui il servizio conta le frasi come noi
   };
   if(!book||suo!==book.key||consegnata!==sigla||ponteVero()||typeof L.riprendi!=="function"){manda();return;}
   /* nel frattempo può essere arrivato ⏸ o un altro ▶: quella risposta non vale più */
   const vale=()=>mio===consegnaLibro._n&&playing&&book&&sigla.startsWith(book.key+"\u0001");
-  L.riprendi({chiave:book.key,versione,a:da,rate,dolce,passo:prossimoPasso(book.key)})
-    .then(r=>{if(vale()&&!(r&&r.serve===false))manda();},()=>{if(vale())manda();});
+  const k=book.key, risposta=L.riprendi({chiave:k,versione,a:da,rate,dolce,passo:prossimoPasso(k)}), visto=mosse;
+  /* un salto prima della risposta: si consegna dal punto di ADESSO, non da quello del ▶ */
+  const consegna=()=>{if(!vale())return; if(mosse===visto)manda(); else manda(idx,dolce&&idx===da);};
+  risposta.then(r=>{allineato(k); if(!(r&&r.serve===false))consegna();},consegna);
 }
 /* ▶ da fermo, dalla frase i. Nell'APK basta la consegna: un salto subito dopo
    farebbe ricominciare la frase appena partita. */
@@ -5327,7 +5426,7 @@ function avvia(i){
 }
 function setPlaying(on){
   const leggeva=playing;
-  playing=on; updatePlayBtn();
+  playing=on; mosse++; updatePlayBtn();
   if(on){fermaProva(); errStreak=killStreak=0;}
   setPlaying._quando=Date.now(); // le risposte di stato più vecchie di questo tocco non contano
   if(CAP){ /* nell'APK legge il servizio nativo: al play gli consegniamo tutto il
@@ -5338,7 +5437,7 @@ function setPlaying(on){
         chiaveServizio=book?book.key:"";
         consegnaLibro(suo);
         /* Solo sui vecchi APK: riarmare coi minuti residui perderebbe la durata originale. */
-        if(!timerNativo&&sleepAt>Date.now())CAP.LetturaService.timer({minuti:(sleepAt-Date.now())/60000}).catch(()=>{});
+        if(!timerNativo&&sleepAt>Date.now())CAP.LetturaService.timer({minuti:(sleepAt-Date.now())/60000,...(sleepMin>0?{di:sleepMin}:{})}).catch(()=>{});
         else if(!timerNativo&&sleepCap)CAP.LetturaService.timer({minuti:0,fineCapitolo:true}).catch(()=>{});
       }else{
         /* SEMPRE: il servizio può star leggendo anche senza un play partito da
@@ -6002,8 +6101,9 @@ function speak(i,daVoce){
     /* o una divisione in frasi vecchia dello stesso libro: anche qui si riconsegna */
     if(ponteVero()||(chiaveServizio!==null&&chiaveServizio!==book.key))setPlaying(true);
     else try{
-      CAP.LetturaService.salta({a:i,rate:rate,leggi:true,chiave:book.key,passo:prossimoPasso(book.key)})
-        .then(r=>{if(r&&r.ok===false&&my===seq&&playing)setPlaying(true);}) // non ha (più) questo libro: glielo si consegna
+      const k=book.key;
+      CAP.LetturaService.salta({a:i,rate:rate,leggi:true,chiave:k,passo:prossimoPasso(k)})
+        .then(r=>{allineato(k); if(r&&r.ok===false&&my===seq&&playing)setPlaying(true);}) // non ha (più) questo libro: glielo si consegna
         .catch(()=>{});
     }catch(e){}
     return;
@@ -6075,11 +6175,12 @@ function releaseWake(){
 document.addEventListener("visibilitychange",()=>{
   if(CAP){ // nell'APK legge il nativo: al ritorno riallinea posizione e stato
     if(document.visibilityState==="visible"&&book){
+      const visto=mosse, tc=timerCambi;
       try{CAP.LetturaService.getPos().then(p=>{
         /* risposta arrivata DOPO un tocco dell'utente: è già vecchia, non
            sovrascrivere l'icona appena impostata (il nativo confermerà da sé) */
-        if(superato(p)||(!Number.isInteger(p?.passo)&&Date.now()-(setPlaying._quando||0)<2500))return;
-        const i=p&&p.chiave===book.key&&typeof p.i==="number"?daNativo(p.i,idx):-1;
+        if(mosse!==visto||superato(p)||(!Number.isInteger(p?.passo)&&Date.now()-(setPlaying._quando||0)<2500))return;
+        const i=!inSospeso(p)&&p&&p.chiave===book.key&&typeof p.i==="number"?daNativo(p.i,idx):-1;
         if(p&&typeof p.chiave==="string"){
           chiaveServizio=p.chiave;
           if(p.chiave&&p.chiave!==book.key){ // si sente (o no) un altro libro: ⏸ lo ferma, e il suo segnalibro si aggiorna
@@ -6091,7 +6192,7 @@ document.addEventListener("visibilitychange",()=>{
           playing=!!p.playing; updatePlayBtn(); // prima lo stato: setIndex decide da qui
           setIndex(i,{scroll:true,daNativo:true});
         }
-        timerDaServizio(p);
+        if(tc===timerCambi)timerDaServizio(p);
       }).catch(()=>{});}catch(e){}
     }
     return;
@@ -6302,6 +6403,8 @@ $("fsPiu").addEventListener("click",()=>{fs=Math.min(1.6,Math.round((fs+0.05)*10
 $("pronAdd").addEventListener("click",()=>{
   const da=$("pronDa").value.trim(), a=$("pronA").value.trim();
   if(!da||!a){toast("Scrivi sia la forma scritta sia come va letta.");return;}
+  /* gli stessi limiti della copia di sicurezza, che altrimenti non si potrebbe riprendere intera */
+  if(da.length>200||a.length>400){toast("Troppo lunga: al massimo 200 caratteri per la forma scritta e 400 per quella letta.",4000);return;}
   pron=pron.filter(r=>r.da.toLowerCase()!==da.toLowerCase());
   pron.unshift({da,a});
   if(pron.length>100)pron.length=100;
@@ -6711,7 +6814,7 @@ function copiaValida(c){
     ||!opz(s,"cps1",x=>Number.isFinite(x)&&x>4&&x<40)||!opz(s,"mini",x=>typeof x==="boolean")
     ||!opz(s,"tema",x=>["","light","dark","sepia","black"].includes(x))
     ||!opz(s,"voiceName",x=>x===null||stringaOk(x,200))||!opz(s,"voceUri",x=>x===null||stringaOk(x,300))
-    ||!opz(s,"pron",v=>Array.isArray(v)&&v.length<=100&&v.every(r=>oggetto(r)&&testoOk(r.da,200)&&stringaOk(r.a,400))))return false;
+    ||!opz(s,"pron",v=>Array.isArray(v)&&v.length<=100&&v.every(r=>oggetto(r)&&testoOk(r.da,1e5)&&stringaOk(r.a,1e5))))return false; // le troppo lunghe si accorciano dopo
   if(!l.every(r=>oggetto(r)&&testoOk(r.key,600)&&testoOk(r.name,400)&&opz(r,"quando",dataOk)
     &&opz(r,"frasi",intero)&&opz(r,"numPages",intero)))return false;
   for(const [k,x] of Object.entries(p)){
@@ -6729,24 +6832,25 @@ function copiaValida(c){
 /* unisce una copia (oggetto già letto) a quello che c'è; restituisce quanto ha aggiunto */
 async function unisciCopia(c){
   if(!copiaValida(c))return null;
-  const fatto={libri:0,segni:0,pron:0,pos:0,parziale:false}, qui=new Set();
-  /* Prima della fusione chiedi anche del libro in pausa su Auto. Può
-     essere diverso da quello in pagina e contare le frasi a modo suo. */
-  let servizio=null, divisione=null;
+  const fatto={libri:0,segni:0,pron:0,pos:0,parziale:false,spazio:false,limiti:new Set(),accorciate:0,impostazioni:false}, qui=new Set();
+  const pieno=()=>{fatto.parziale=fatto.spazio=true;}, limite=t=>{fatto.parziale=true; fatto.limiti.add(t);};
+  const scelte=()=>JSON.stringify([rate,pausa,fs,lh,tema,voiceName,playerMini]), prima=scelte();
+  /* Prima della fusione si chiede che cosa ha in mano il servizio: il libro che sta
+     leggendo non si sposta, quello in pausa va allineato. */
+  let servizio=null;
   if(CAP)try{
-    const p=await Promise.race([CAP.LetturaService.getPos(),new Promise(r=>setTimeout(()=>r(null),3000))]);
-    if(p&&!superato(p)&&p.chiave){
-      servizio=p;
-      if(!p.playing&&book?.key!==p.chiave&&Object.prototype.hasOwnProperty.call(c.posizioni,p.chiave))
-        divisione=await divisioneAltra(p.chiave);
-    }
+    const visto=mosse, p=await Promise.race([CAP.LetturaService.getPos(),new Promise(r=>setTimeout(()=>r(null),3000))]);
+    if(p&&mosse===visto&&!superato(p))servizio=p;
   }catch(e){}
+  const suona=servizio?.playing?servizio.chiave:playing?(CAP&&chiaveServizio)||book?.key:null;
   /* pronunce e impostazioni */
   const s=c.impostazioni;
   for(const r of s.pron||[]){
-    if(pron.some(x=>x.da.toLowerCase()===r.da.toLowerCase()))continue;
-    if(pron.length>=100){fatto.parziale=true;break;}
-    pron=[...pron,{da:r.da,a:r.a}]; fatto.pron++;
+    const da=r.da.slice(0,200), a=r.a.slice(0,400);
+    if(pron.some(x=>x.da.slice(0,200).toLowerCase()===da.toLowerCase()))continue;
+    if(pron.length>=100){limite("100 pronunce");break;}
+    if(da!==r.da||a!==r.a)fatto.accorciate++;
+    pron=[...pron,{da,a}]; fatto.pron++;
   }
   if(s.rate!==undefined)rate=s.rate;
   if(s.pause!==undefined)pausa=s.pause;
@@ -6757,16 +6861,23 @@ async function unisciCopia(c){
   /* Anche il lettore ridotto e la calibrazione fanno parte della copia. */
   if(s.mini!==undefined){playerMini=s.mini;miniApplica();}
   if(s.cps1!==undefined){cps1=s.cps1;etaCal={chars:0,ms:0};}
-  if(!saveSettings())fatto.parziale=true;
+  if(!saveSettings())pieno();
+  fatto.impostazioni=scelte()!==prima;
   /* punti di lettura */
-  for(const [k,{pos,anc}] of Object.entries(c.posizioni)){
-    if((playing&&book&&book.key===k)||(servizio?.playing&&servizio.chiave===k))continue;
+  for(const [k,x] of Object.entries(c.posizioni)){
+    const pos=x.pos; let anc=x.anc;
+    if(k===suona)continue;
     const mia=posNuda(k), qm=leggiAncora(k)?.q||0, qs=anc?.q||0;
     /* Le date note hanno precedenza anche alle prime frasi. Il vecchio
        criterio serve solo se nessuno dei due punti ha una data. */
     if(mia!==null&&(qm||qs?qs<=qm:!(+mia<5&&pos>+mia)))continue;
-    if(!scriviSegno(k,pos,anc)){fatto.parziale=true;continue;}
+    /* se il servizio ha del libro un'altra divisione, il numero nudo va prima riportato al testo
+       (e senza àncora la consegna registrata verrebbe buttata) */
+    if(!anc&&CAP&&leggiConsegna()?.k===k)anc=await ancoraV1(k,pos);
+    if(!scriviSegno(k,pos,anc)){pieno();continue;}
     fatto.pos++; qui.add(k);
+    /* finché il servizio non l'ha ricevuto, il suo punto di prima non deve tornare */
+    if(CAP&&(!servizio||servizio.chiave===k)){daAllineare.add(k);salvaAllinea();}
   }
   /* Un ritornello può ricorrere nello stesso capoverso: conta anche
      l'offset. Due note diverse restano modificabili con nomi distinti. */
@@ -6776,19 +6887,19 @@ async function unisciCopia(c){
       const nota=x.nota||"", a=x.a;
       const gia=l.find(y=>y.a.p===a.p&&y.a.o===a.o&&y.a.s===a.s&&(!nota||!y.nota||y.nota===nota));
       if(gia){if(nota&&!gia.nota){gia.nota=nota;note++;} continue;}
-      if(l.length>=300){fatto.parziale=true;break;}
+      if(l.length>=300){limite("300 segnalibri per libro");break;}
       let q=x.q; while(nomi.has(q))q=q>=8640000000000000?1:q+1;
       nomi.add(q); l.push({q,t:x.t||"",c:x.c||"",a,...(nota?{nota}:{})}); n++;
     }
-    if(n||note){if(salvaSegni(k,l))fatto.segni+=n;else fatto.parziale=true;}
+    if(n||note){if(salvaSegni(k,l))fatto.segni+=n;else pieno();}
   }
   /* Scaffale deduplicato in una passata, prima dell'ordinamento. */
   const l=recenti(), viste=new Set(l.map(r=>r.key));
   const nuovi=c.libri.filter(r=>{if(viste.has(r.key))return false;viste.add(r.key);return true;})
     .sort((a,b)=>(b.quando||0)-(a.quando||0)).slice(0,Math.max(0,200-l.length))
     .map(r=>({key:r.key,name:r.name,numPages:r.numPages||0,frasi:r.frasi||0,quando:r.quando||0,cover:null,senza:true}));
-  if(viste.size>200)fatto.parziale=true;
-  if(nuovi.length){if(saveRecenti([...l,...nuovi]))fatto.libri=nuovi.length;else fatto.parziale=true;}
+  if(viste.size>200)limite("200 libri nella libreria");
+  if(nuovi.length){if(saveRecenti([...l,...nuovi]))fatto.libri=nuovi.length;else pieno();}
   /* statistiche */
   const st=c.statistiche, oggi=st&&st.giorno===chiaveGiorno()?st.oggi:0;
   const attese=[];
@@ -6798,25 +6909,17 @@ async function unisciCopia(c){
     j.tot=Math.max(j.tot||0,st.totale); j.libri=Math.max(j.libri||0,st.libri);
     if(oggi){j.oggi=Math.max(j.giorno===chiaveGiorno()?j.oggi||0:0,oggi); j.giorno=chiaveGiorno();}
     localStorage.setItem("lettore:stats",JSON.stringify(j));
-  }catch(e){fatto.parziale=true;}
+  }catch(e){pieno();}
   /* e adesso si vede tutto */
   applicaAspetto(); opzSync(); rateEtichetta(); pauseEtichetta(); etaAggiorna();
   if(CAP){
     try{CAP.LetturaService.salta({a:-1,rate,chiave:book?book.key:"",passo:prossimoPasso(book?book.key:"")}).catch(()=>{});}catch(e){}
     caricaVociApp(true);
   }else refreshVoices();
-  if(book&&qui.has(book.key))setIndex(ritrova(book.key),{scroll:true,ripristino:true,daNativo:!!servizio});
-  if(servizio&&!servizio.playing&&qui.has(servizio.chiave)){
-    const k=servizio.chiave, {anc,pos}=c.posizioni[k], d=divisione;
-    let a=pos;
-    if(k===book?.key)a=aNativo(idx);
-    else if(anc&&d?.seg.n)a=d.raw?trova(anc,d.raw,d.seg,d.stesse&&anc.p>=0)
-      :Math.round(anc.i/Math.max(1,anc.n-1)*(d.seg.n-1));
-    /* Allinea il servizio prima di accettare altre sue posizioni: il passo
-       scarta anche un getPos già in viaggio durante il ripristino. */
-    try{attese.push(CAP.LetturaService.salta({chiave:k,a,leggi:false,passo:prossimoPasso(k)}));}catch(e){fatto.parziale=true;}
-  }
+  /* nell'app il punto al servizio lo manda allinea(), che prima gli chiede se sta leggendo */
+  if(book&&qui.has(book.key))setIndex(ritrova(book.key),{scroll:true,ripristino:true,daNativo:!!CAP});
   await Promise.all(attese.map(async p=>{try{if((await p)?.ok===false)fatto.parziale=true;}catch(e){fatto.parziale=true;}}));
+  tentativi=0; await allinea();
   if(book)riconsegna(); renderRecenti(); renderStats(); if(book)riempiContinua();
   return fatto;
 }
@@ -6845,10 +6948,15 @@ async function ripristinaCopia(file,mia=++apertura){
   if(Number.isInteger(c.v)&&c.v>1){toast("Questa copia viene da una versione più nuova del Lettore: aggiorna l'app e riprova.",6500);return;}
   if(!copiaValida(c)){toast("La copia è incompleta o danneggiata. Non ho cambiato nulla.",6500);return;}
   if(!await confermaCopia(c)||mia!==apertura)return;
+  mosse++; // il sì è un gesto: le risposte del servizio chieste prima non valgono più
   const f=await unisciCopia(c), n=(x,uno,tanti)=>x?[x+" "+(x===1?uno:tanti)]:[];
-  if(f.parziale){toast("Copia ripristinata solo in parte. Controlla lo spazio disponibile e riprova.",9000);return;}
+  const corte=f.accorciate?" Ho accorciato "+(f.accorciate===1?"una pronuncia troppo lunga.":f.accorciate+" pronunce troppo lunghe."):"";
+  if(f.parziale){toast("Copia ripristinata solo in parte. "+(f.spazio?"Controlla lo spazio disponibile e riprova."
+    :f.limiti.size?"Il resto non entra: il limite è di "+[...f.limiti].join(", ")+"."
+    :"Le statistiche non si sono potute unire: riprova tra poco.")+corte,9000);return;}
   const v=[...n(f.libri,"libro","libri"),...n(f.pos,"punto di lettura","punti di lettura"),...n(f.segni,"segnalibro","segnalibri"),...n(f.pron,"pronuncia","pronunce")];
-  toast(v.length?"Copia ripristinata: "+v.join(", ")+"."+(f.libri?" Per leggere un libro scegli di nuovo il suo file.":""):"Copia ripristinata: era già tutto qui.",9000);
+  toast((v.length?"Copia ripristinata: "+v.join(", ")+"."+(f.libri?" Per leggere un libro scegli di nuovo il suo file.":"")
+    :"Copia ripristinata: "+(f.impostazioni?"impostazioni aggiornate.":"era già tutto qui."))+corte,9000);
 }
 $("copiaSalva").addEventListener("click",salvaCopia);
 $("copiaRiprendi").addEventListener("click",()=>$("copiaInput").click());
@@ -6926,6 +7034,7 @@ const FILE_GUAI={
   spazio:"Sul telefono non c'è abbastanza spazio per aprire questo file: liberane un po' e riprova.",
   permesso:"L'altra app non mi lascia leggere questo file. Salvalo sul telefono e aprilo da qui con «Apri».",
   vuoto:"Questo file è vuoto: forse non è stato scaricato per intero. Riscaricalo e riprova.",
+  incompleto:"Il file è arrivato solo in parte. Riscaricalo e riprova.",
   sparito:"Non trovo più questo file: forse è stato spostato, o serve internet per scaricarlo.",
   lettura:"Non sono riuscito a leggere questo file. Se sta su Drive o in una mail, controlla internet e riprova.",
   niente:"Non è arrivato nessun libro: condividi un file PDF, EPUB, DOCX, FB2 o TXT."
@@ -6959,22 +7068,25 @@ async function accogliFile(d){
   /* Un allegato JSON non deve spostare neppure un segnalibro prima del sì. */
   if(/\.json$/i.test(file.name)){toastEl.classList.remove("show","azione");await handleFile(file);return;}
   /* che cosa si stava leggendo, e dove: la pagina può essere rimasta indietro a schermo spento */
-  let fermato="", quale="";
+  let quale=playing&&chiaveServizio||""; // se il servizio non risponde resta quello che si sa
   try{
-    const p=await Promise.race([L.getPos(),new Promise(r=>setTimeout(()=>r(null),3000))]);
+    const visto=mosse, tc=timerCambi, p=await Promise.race([L.getPos(),new Promise(r=>setTimeout(()=>r(null),3000))]);
     if(mia!==apertura)return;
-    const valido=p&&!superato(p);
-    if(valido)timerDaServizio(p);
-    if(valido&&p.chiave){
-      if(book&&p.chiave===book.key&&p.i>=0){const i=daNativo(p.i,idx); if(i>=0&&i<sents.length&&i!==idx)setIndex(i,{daNativo:true});}
-      else if(p.i>=0)await segnaAltro(p.chiave,p.i);
-      if(p.playing){const r=recenti().find(r=>r.key===p.chiave); fermato=r?"«"+pulisciNome(r.name)+"»":"Il libro di prima"; quale=p.chiave;}
+    if(p&&mosse===visto&&!superato(p)){
+      if(tc===timerCambi)timerDaServizio(p);
+      quale=p.playing&&p.chiave||"";
+      const vecchio=inSospeso(p); // ha ancora il punto di prima del ripristino
+      if(!vecchio&&book&&p.chiave===book.key&&p.i>=0){const i=daNativo(p.i,idx); if(i>=0&&i<sents.length&&i!==idx)setIndex(i,{daNativo:true});}
+      else if(!vecchio&&p.chiave&&p.i>=0)await segnaAltro(p.chiave,p.i);
     }
   }catch(e){}
   if(mia!==apertura)return;
+  const noto=quale&&recenti().find(r=>r.key===quale), fermato=!quale?"":noto?"«"+pulisciNome(noto.name)+"»":"Il libro di prima";
   const prima=book;
   toastEl.classList.remove("show","azione");
-  if(book&&sents.length&&file.name+"|"+file.size===book.key){
+  const impronta=book?.impronta&&file.name+"|"+file.size===book.key?await improntaFile(file):"";
+  if(mia!==apertura)return;
+  if(sents.length&&impronta&&impronta===book.impronta){
     /* «Già aperto» vale sullo schermo: se Auto sta leggendo un altro
        libro occorre fermarlo, lasciando intatta la posizione di questo. */
     if(quale&&quale!==book.key){stopSpeech();setPlaying(false);}
@@ -6990,11 +7102,21 @@ async function accogliFile(d){
 }
 /* all'avvio: se l'app è stata aperta PER un file, prima lui (e non il libro di ieri) */
 /* fileRicevuto libera la copia prima che il testo sia pronto: «nessuno»
-   non significa che l'evento abbia finito. Segui anche chi lo sostituisce. */
+   non significa che l'evento abbia finito. Segui anche chi lo sostituisce: se è
+   ancora in arrivo («copio») la sua promessa è già compiuta, e si chiede al servizio. */
 async function attendiArrivo(){
-  let corso;
-  do{corso=arrivaFile._corso; await corso;}while(corso!==arrivaFile._corso);
-  return !!book;
+  const fine=Date.now()+120000; let persi=0;
+  for(;;){
+    const corso=arrivaFile._corso; await corso;
+    if(corso!==arrivaFile._corso)continue;
+    if(arrivaFile._stato!=="copio"||book||persi>5||Date.now()>fine)return !!book;
+    await new Promise(r=>setTimeout(r,400));
+    let d=null; try{d=await Promise.race([CAP.LetturaService.fileInArrivo(),new Promise(r=>setTimeout(()=>r(null),4000))]);}catch(e){}
+    if(corso!==arrivaFile._corso)continue;
+    if(!d||!(d.id>0))persi++;
+    else if(d.stato==="pronto")arrivaFile(d);
+    else if(d.stato!=="copio"){arrivaFile._dopo=d;return !!book;} // il motivo si dice dopo aver riaperto il libro
+  }
 }
 async function fileAllAvvio(entro){
   if(!CAP||typeof CAP.LetturaService.fileInArrivo!=="function")return false;
@@ -7029,20 +7151,33 @@ async function fileAllAvvio(entro){
   const entro=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms))]);
   try{
     if(await fileAllAvvio(entro))return;
-    let posNativa=null;
-    if(CAP){try{posNativa=await entro(CAP.LetturaService.getPos().catch(()=>null),4000);}catch(e){}}
+    let posNativa=null, visto=0;
+    /* il timer si accende subito: se scade mentre si carica il libro, l'avviso deve trovarlo */
+    const chiedi=async()=>{
+      visto=mosse; const tc=timerCambi; let p=null;
+      try{p=await entro(CAP.LetturaService.getPos().catch(()=>null),4000);}catch(e){}
+      if(tc===timerCambi&&!superato(p))timerDaServizio(p);
+      return p;
+    };
+    if(CAP)posNativa=await chiedi();
     if(arrivaFile._corso&&await attendiArrivo())return;
     const b=await entro(cachedBook(),8000);
-    if(superato(posNativa))posNativa=null;
-    if(book||(arrivaFile._corso&&await attendiArrivo()))return; // l'utente ha già aperto un file mentre leggevamo la cache
+    for(let giro=0;;giro++){
+      if(book||(arrivaFile._corso&&await attendiArrivo()))return; // l'utente ha già aperto un file mentre leggevamo la cache
+      /* dopo l'ultima attesa: un ripristino o un tocco nel frattempo rendono vecchia la risposta */
+      if(!posNativa||(mosse===visto&&!superato(posNativa)))break;
+      posNativa=giro<2?await chiedi():null;
+    }
     if(b&&b.pars&&b.pars.length){
       /* se il servizio sta già leggendo questo libro (partito da Android Auto,
          o Activity ricreata), lo stato va preso PRIMA di impaginare: altrimenti
          openBook gli rimanderebbe la posizione letta qualche secondo fa e la
          lettura tornerebbe indietro di qualche frase */
-      const dalNativo=!!(posNativa&&posNativa.chiave===b.key);
+      const dalNativo=!!(posNativa&&posNativa.chiave===b.key&&!inSospeso(posNativa));
       if(dalNativo){playing=!!posNativa.playing;updatePlayBtn();}
-      await openBook(b,{announce:true,daNativo:dalNativo,nativa:dalNativo&&typeof posNativa.i==="number"?posNativa.i:-1});
+      /* senza risposta del servizio non gli si manda il punto della pagina: se sta leggendo tornerebbe indietro */
+      await openBook(b,{announce:true,avvio:true,daNativo:dalNativo||(!!CAP&&!posNativa),nativa:dalNativo&&typeof posNativa.i==="number"?posNativa.i:-1});
+      if(dalNativo&&sleepCap&&!capitoli.length)setSleep(0,true);
       if(posNativa&&typeof posNativa.chiave==="string"){
         chiaveServizio=posNativa.chiave;
         if(!dalNativo)segnaAltro(posNativa.chiave,posNativa.i).then(si=>{if(si)renderRecenti();});
@@ -7052,12 +7187,12 @@ async function fileAllAvvio(entro){
       showState("landing");
       if(l.length&&!b)toast("Non sono riuscito a riaprire l'ultimo libro: toccalo nella libreria per riprovare.",6000);
     }
-    timerDaServizio(posNativa);
   }catch(e){
     console.error(e);
     if(!book||!sents.length)showState("landing");
     toast("Non sono riuscito a riaprire l'ultimo libro: toccalo nella libreria per riprovare.",6000);
   }finally{
+    allinea(); // un punto ripristinato che il servizio non aveva ancora ricevuto
     misuraSpazio();
     renderRecenti();
     alleggerisciTutte();
