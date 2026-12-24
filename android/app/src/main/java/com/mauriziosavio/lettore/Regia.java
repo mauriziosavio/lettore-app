@@ -704,7 +704,11 @@ final class Regia implements MotoreVoce.Ascolto {
 
     private int pausaDopo(int i) {
         int[] p = pause;
-        return p != null && i >= 0 && i < p.length ? Math.max(0, p[i]) : 200;
+        /* il JS le consegna per la velocità 1×: più svelta la voce, più corte le pause, ma mai
+           meno del 45% (stessa regola di pauseAfter sul web). Contate qui, valgono anche per
+           la velocità cambiata a libro fermo e ripresa dalla notifica o in auto. */
+        return p != null && i >= 0 && i < p.length
+            ? Math.round(Math.max(0, p[i]) * Math.max(0.45f, 1f / Math.max(0.1f, rate))) : 200;
     }
 
     /** Le voci "in rete" senza connessione dicono subito "finito" SENZA audio: se la

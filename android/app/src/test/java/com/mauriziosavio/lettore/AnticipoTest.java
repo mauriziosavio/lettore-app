@@ -27,6 +27,22 @@ public class AnticipoTest extends BancoDiProva {
         for (int k = 0; k < 5; k++) assertEquals(PAUSA, motore.silenzioDopo(k));
     }
 
+    /** Le pause arrivano dal JS per la velocità 1×: a voce più svelta si accorciano, ma mai
+     *  sotto il 45%; a voce più lenta si allungano. Anche cambiando velocità a libro fermo. */
+    @Test public void lePauseSeguonoLaVelocita() {
+        float[] velocita = { 1f, 1.5f, 3f, 0.8f };
+        long[] attese = { PAUSA, Math.round(PAUSA / 1.5f), Math.round(PAUSA * 0.45f), Math.round(PAUSA / 0.8f) };
+        for (int k = 0; k < velocita.length; k++) {
+            monta();
+            leggi(frasi(6), 0);
+            regia.pausa();
+            regia.salta(-1, velocita[k], false);
+            regia.salta(0, 0, true);
+            orologio.avanza(60_000);
+            assertEquals("a " + velocita[k], attese[k], motore.silenzioDopo(2), 1);
+        }
+    }
+
     @Test public void dueFrasiAvantiMaMaiDiPiu() {
         List<String> f = frasi(10);
         leggi(f, 0);
