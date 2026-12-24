@@ -93,7 +93,11 @@ final class Magazzino {
 
     /** Fino in fondo: scarica, controlla, attiva. Mai due insieme sullo stesso Magazzino. */
     void scarica(long spazioLibero, Avanzamento a) throws Guasto, InterruptedException {
-        annullato = false;
+        try { tutto(spazioLibero, a); }
+        finally { annullato = false; } // alla fine, non all'inizio: vale anche un annulla arrivato prima
+    }
+
+    private void tutto(long spazioLibero, Avanzamento a) throws Guasto, InterruptedException {
         if (installato()) return;
         if (!radice.isDirectory() && !radice.mkdirs()) throw new Guasto("spazio", "cartella");
         long serve = Math.max(0, pacchetto.peso - scaricati()) + pacchetto.aperto() + MARGINE;

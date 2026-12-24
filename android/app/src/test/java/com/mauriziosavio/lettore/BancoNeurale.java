@@ -64,13 +64,14 @@ abstract class BancoNeurale {
             velocita = r;
         }
         int tagli = 0, guardate = 0;
-        boolean chiuso = false, morto = false, nonApre = false;
+        boolean chiuso = false, morto = false, scoppia = false, nonApre = false;
         final ArrayList<Short> sentito = new ArrayList<>(), dentro = new ArrayList<>();
         @Override public boolean apri(int h) { return !nonApre; }
         @Override public int soglia() { return HZ; }
         @Override public synchronized int scrivi(short[] pcm, int da, int n) {
             if (chiuso) throw new AssertionError("si scrive su un'uscita chiusa");
             if (morto) return -6;
+            if (scoppia) throw new IllegalStateException("inatteso");
             int k = (int) Math.min(n, HZ - (scritti - usciti));
             for (int i = 0; i < k; i++) dentro.add(pcm[da + i]);
             scritti += k;

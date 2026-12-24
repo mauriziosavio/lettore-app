@@ -205,6 +205,13 @@ public class MagazzinoTest {
         assertFalse(magazzino.installato());
     }
 
+    @Test public void annullatoPrimaAncoraDiCominciare() throws Exception {
+        magazzino.annulla();
+        assertEquals("annullato", motivo());
+        assertEquals("", motivo()); // e la volta dopo si scarica
+        tuttoAPosto();
+    }
+
     @Test public void fileManomesso_nonDiventaLaVoceESiButta() throws Exception {
         byte[] altro = modello.clone();
         altro[1000] ^= 1;

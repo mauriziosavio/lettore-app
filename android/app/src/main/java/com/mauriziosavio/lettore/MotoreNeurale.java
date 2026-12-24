@@ -429,6 +429,16 @@ final class MotoreNeurale implements MotoreVoce {
                 aperta = false;
             }
         } catch (InterruptedException ignored) {
+        } catch (Throwable t) { // mai far cadere l'app: chi legge avrà un errore, e questo motore rinasce
+            synchronized (porta) {
+                if (v == vita) {
+                    guastaTutti(String.valueOf(t));
+                    vita++;
+                    creato = avviati = false;
+                    uscita = null;
+                    porta.notifyAll();
+                }
+            }
         } finally {
             if (u != null) try { u.chiudi(); } catch (Throwable ignored) { }
         }

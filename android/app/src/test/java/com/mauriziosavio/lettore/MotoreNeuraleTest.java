@@ -176,6 +176,21 @@ public class MotoreNeuraleTest extends BancoNeurale {
         assertTrue(ha("inizio:c"));
     }
 
+    @Test public void unGuastoInattesoNellUscita_nonFaCadereLApp() {
+        pronto();
+        motore.parla(A, "a", true);
+        finche("scritta", () -> uscita() != null && uscita().scritti >= HZ);
+        uscita().scoppia = true;
+        uscita().suona(HZ);
+        finche("errore", () -> ha("errore:a:-3"));
+        assertFalse(motore.creato());
+        motore.prepara();
+        motore.parla(A, "b", true);
+        finche("riparte", () -> uscite.size() == 2 && uscita().scritti >= HZ);
+        ascolta(200);
+        assertTrue(ha("inizio:b"));
+    }
+
     @Test public void laScortaSiFermaAMezzoMinuto() {
         pronto();
         List<String> tante = new ArrayList<>();
