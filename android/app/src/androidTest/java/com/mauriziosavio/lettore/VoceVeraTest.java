@@ -215,7 +215,7 @@ public class VoceVeraTest {
         java.util.Arrays.fill(pagine, 1);
         java.util.Arrays.fill(pause, 250);
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> ReadingService.caricaCoda(c, f, pagine, pause,
-            da, 1f, "Prova", 1, "prova-emulatore", "1", new ArrayList<>(), new int[0], new int[0], null));
+            da, 1f, "Prova", 1, "prova-emulatore", "1", new ArrayList<>(), new int[0], new int[0], null, new int[] { 0 }, false));
     }
 
     private int[] pos() { return ReadingService.posizione(c, new String[1]); }
