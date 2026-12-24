@@ -46,12 +46,13 @@ public class GenerativeTest extends BancoDiProva {
         assertEquals("riserva", motore.voce);
     }
 
-    @Test public void alPrimoFintoSuccessoVoceClassica() {
+    @Test public void alSecondoFintoSuccessoVoceClassica() {
         motore.copione = t -> motore.delicata() ? MotoreFinto.Sorte.MUTA : MotoreFinto.Sorte.NORMALE;
         leggi(F, 0);
         orologio.avanza(60_000);
         assertEquals(F, motore.testiSentiti());
         assertEquals(1, casa.quanti("voceko"));
+        assertEquals("due prove con la generativa, poi la riserva", 3, java.util.Collections.frequency(motore.consegnati, F.get(0)));
     }
 
     @Test public void seSiIncantaDueVolteVoceClassica() {

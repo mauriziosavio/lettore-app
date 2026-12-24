@@ -78,12 +78,14 @@ final class MotoreSistema implements MotoreVoce {
                 main.post(() -> { if (!finito && tts == mio && ascolto != null) notizia.accept(ascolto); });
             }
             @Override public void onStart(String id) {
-                marcatori.inizio(id, SystemClock.elapsedRealtime());
-                porta(a -> a.suInizio(id));
+                long ora = SystemClock.elapsedRealtime();
+                marcatori.inizio(id, ora);
+                porta(a -> a.suInizio(id, ora));
             }
             @Override public void onDone(String id) {
-                marcatori.fine(id, SystemClock.elapsedRealtime());
-                porta(a -> a.suFine(id));
+                long ora = SystemClock.elapsedRealtime();
+                marcatori.fine(id, ora);
+                porta(a -> a.suFine(id, ora));
             }
             @Override public void onError(String id) { porta(a -> a.suErrore(id, TextToSpeech.ERROR)); }
             @Override public void onError(String id, int code) { porta(a -> a.suErrore(id, code)); }

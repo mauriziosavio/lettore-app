@@ -108,6 +108,7 @@ final class Regia implements MotoreVoce.Ascolto {
     private boolean detta = false; // la frase corrente si è già sentita tutta: siamo nella pausa
     private boolean avvisatoLingua = false;
     private boolean unaPerVolta = false; // motore senza avvisi d'inizio o senza silenzi
+    private int silenziFinti = 0;  // silenzi finiti subito, di fila (2 = questo motore non li sa fare)
     private long ultimaNotizia = 0; // quando è finito l'ultimo brano
     private int errori = 0;        // errori di fila con questa voce (3 = non sa parlare)
     private int erroriRete = 0;    // di cui per la rete (ne bastano 2)
@@ -118,7 +119,8 @@ final class Regia implements MotoreVoce.Ascolto {
     private int tentativi = 0;     // preparazioni del motore fallite di fila (ogni 5 s, max 5)
     private int rifiuti = 0;       // parla() rifiutati di fila (a 5 il motore viene ricreato)
     private int ricreazioni = 0;   // motori ricreati in questo play (max 2)
-    private int frasiLampo = 0;    // frasi "finite" troppo in fretta di fila (voce in rete assente)
+    private int frasiLampo = 0;    // frasi "finite" troppo in fretta di fila (voce in rete assente): a 3 si
+                                   // cambia voce, a 2 se è una generativa. Mai per un caso solo
     private int lampoPos = -1;     // la frase che sta risultando "lampo"...
     private int lampoStessa = 0;   // ...e quante volte di fila (alla 4ª è davvero vuota: si va avanti)
     private int muteSaltate = 0;   // frasi saltate di fila perché mute: a 3 è muto il motore, NON il testo
@@ -220,6 +222,7 @@ final class Regia implements MotoreVoce.Ascolto {
         muteSaltate = 0; primaMuta = -1;
         dimenticaLampo();
         unaPerVolta = false;
+        silenziFinti = 0;
         avvisatoLingua = false;
         if (timerScaduto()) timerFinoA(0); // vecchio di un'altra sera: questo play è voluto
         if (ripiegata && !suona) {
@@ -293,6 +296,7 @@ final class Regia implements MotoreVoce.Ascolto {
         errori = 0; erroriRete = 0; blocchi = 0;
         ripiegata = false;
         unaPerVolta = false;
+        silenziFinti = 0;
         motore.applicaVoce();
         if (suona && motore.pronto()) salta(-1, 0, true);
     }
@@ -505,15 +509,18 @@ final class Regia implements MotoreVoce.Ascolto {
     /* ---- notizie dal motore ---- */
 
     @Override
-    public void suInizio(String id) {
+    public void suInizio(String id) { suInizio(id, orologio.adesso()); }
+
+    @Override
+    public void suInizio(String id, long quando) {
         Brano b = cerca(id);
         if (b == null || b.cominciato) return;
         if (timerScaduto()) { controllaTimer(); return; }
         inizioVisto = true;
-        comincia(b);
+        comincia(b, quando);
     }
 
-    private void comincia(Brano b) {
+    private void comincia(Brano b, long quando) {
         /* se questo si sente, quelli prima sono finiti, anche se nessuno l'ha detto */
         while (coda.peek() != b) {
             Brano p = coda.poll();
@@ -521,7 +528,7 @@ final class Regia implements MotoreVoce.Ascolto {
             if (p.ultimo && !p.silenzio()) fraseDetta(p);
         }
         b.cominciato = true;
-        b.comincia = orologio.adesso();
+        b.comincia = quando;
         paroleViste = 0;
         if (b.silenzio()) { armaGuardia(b.attesa + ATTESA_INIZIO); return; }
         boolean nuova = b.pos != pos;
@@ -537,7 +544,7 @@ final class Regia implements MotoreVoce.Ascolto {
     public void suParola(String id, int da) {
         Brano b = cerca(id);
         if (b == null || b.silenzio()) return;
-        if (!b.cominciato) comincia(b);
+        if (!b.cominciato) comincia(b, Math.max(ultimaNotizia, b.consegnato)); // l'inizio si è perso: era prima
         if (coda.peek() != b) return;
         paroleViste++;
         int k = Math.max(0, Math.min(b.testo.length(), da));
@@ -547,15 +554,22 @@ final class Regia implements MotoreVoce.Ascolto {
     }
 
     @Override
-    public void suFine(String id) {
+    public void suFine(String id) { suFine(id, orologio.adesso()); }
+
+    @Override
+    public void suFine(String id, long quando) {
         Brano b = cerca(id);
         if (b == null) return;
         if (coda.peek() != b) { b.muto = true; return; } // finito prima del suo turno: non è uscito audio
         coda.poll();
         long da = b.cominciato ? b.comincia : Math.max(ultimaNotizia, b.consegnato);
-        long durata = orologio.adesso() - da;
+        long durata = quando - da;
+        ultimaNotizia = quando;
         if (b.silenzio()) {
-            if (durata < b.attesa / 2) unaPerVolta = true; // silenzi finti: d'ora in poi li conto io
+            /* silenzi finti: d'ora in poi li conto io. Ma si perde l'anticipo per tutto il play:
+               ci vogliono due casi di fila, e su silenzi abbastanza lunghi da misurarli */
+            if (b.attesa >= 200) silenziFinti = durata < b.attesa / 2 ? silenziFinti + 1 : 0;
+            if (silenziFinti >= 2) unaPerVolta = true;
             prosegui(b.pos, 0);
             return;
         }
@@ -577,7 +591,6 @@ final class Regia implements MotoreVoce.Ascolto {
     /** Il brano davanti è finito: avanti il prossimo. attesa = la pausa dovuta se il
      *  motore non ha più niente in coda. */
     private void prosegui(int i, long attesa) {
-        ultimaNotizia = orologio.adesso();
         riempi();
         Brano p = coda.peek();
         if (p == null) {
@@ -677,7 +690,7 @@ final class Regia implements MotoreVoce.Ascolto {
            è davvero vuota per il motore: si prosegue col normale avanzamento */
         if (lampoStessa < 4) {
             frasiLampo++;
-            if (frasiLampo >= 3 || motore.delicata()) { // tipico: voce in rete senza connessione
+            if (frasiLampo >= (motore.delicata() ? 2 : 3)) { // tipico: voce in rete senza connessione
                 frasiLampo = 0;
                 ripiega();
             }

@@ -20,6 +20,13 @@ interface MotoreVoce {
         void suFine(String id);
         /** Il brano non si è potuto leggere; codice = TextToSpeech.ERROR_*. */
         void suErrore(String id, int codice);
+
+        /* Le stesse notizie con l'ora in cui sono ARRIVATE (elapsedRealtime, letta sul thread
+           del motore): se il thread principale è occupato le elabora tardi e tutte insieme, e
+           una frase detta per intero sembrerebbe finita in un lampo. Un motore che avvisa
+           già dal thread principale può usare quelle senza ora. */
+        default void suInizio(String id, long quando) { suInizio(id); }
+        default void suFine(String id, long quando) { suFine(id); }
     }
 
     void ascolta(Ascolto a);
