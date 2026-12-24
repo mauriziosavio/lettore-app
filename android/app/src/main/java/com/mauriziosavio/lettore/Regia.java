@@ -21,7 +21,9 @@ import java.util.List;
  *
  * Due regole non si toccano: "suona" significa che la voce esce o sta per uscire
  * (ogni ripetizione ha un limite, poi pausa con avviso: mai muti con scritto "in
- * lettura"), e un errore del motore non fa MAI avanzare il testo.
+ * lettura"), e una frase pronunciabile che non si è sentita non si salta MAI, che il
+ * motore abbia dato errore o abbia finto di averla letta. Prima di arrendersi, sempre
+ * lo stesso ripiego: una volta per play, la classica sul telefono, dalla stessa frase.
  */
 final class Regia implements MotoreVoce.Ascolto {
 
@@ -38,8 +40,9 @@ final class Regia implements MotoreVoce.Ascolto {
 
         void salva();                                    // segnalibro
         void evento(String azione, int i, boolean suona); // verso il JS
-        void aggiorna();                                 // primo piano: notifica, sessione
+        boolean aggiorna();                              // primo piano: notifica, sessione; false = Android l'ha negato
         void timerFinito(Regole.Timer quale);            // solo quando ha fermato la lettura
+        void timerAnnullato();                           // disdetto da uno stop: la pagina lo tolga
         void rinnova();                                  // CPU sveglia anche nei libri senza pagine
         int chiediFocus();                               // il permesso di farsi sentire
         void presentati();                               // ad Android: siamo noi a suonare (vedi AudioNostro)
@@ -98,6 +101,7 @@ final class Regia implements MotoreVoce.Ascolto {
     private volatile Regole.Timer timer = Regole.Timer.SPENTO;
     private int[] capitoli = new int[0]; // prima frase di ogni capitolo, in ordine
     private int[] capitoliFine = null;   // e l'ultima, se la pagina la dice (null = non si sa)
+    private int[] fermate = null;        // o direttamente le frasi dopo cui fermarsi: se c'è, vale solo questo
     private int[] capoversi = null;       // prima frase di ogni capoverso (null = non si sa)
     private long fermoA = 0;             // quando ci si è fermati su pos (0 = non si sa, o ci si è spostati)
     private boolean daFermare = false;   // i minuti sono scaduti: si finisce il periodo e basta
@@ -125,12 +129,8 @@ final class Regia implements MotoreVoce.Ascolto {
     private int tentativi = 0;     // preparazioni del motore fallite di fila (ogni 5 s, max 5)
     private int rifiuti = 0;       // parla() rifiutati di fila (a 5 il motore viene ricreato)
     private int ricreazioni = 0;   // motori ricreati in questo play (max 2)
-    private int frasiLampo = 0;    // frasi "finite" troppo in fretta di fila (voce in rete assente): a 3 si
+    private int frasiLampo = 0;    // "finite" senza farsi sentire, di fila (voce in rete assente): a 3 si
                                    // cambia voce, a 2 se è una generativa. Mai per un caso solo
-    private int lampoPos = -1;     // la frase che sta risultando "lampo"...
-    private int lampoStessa = 0;   // ...e quante volte di fila (alla 4ª è davvero vuota: si va avanti)
-    private int muteSaltate = 0;   // frasi saltate di fila perché mute: a 3 è muto il motore, NON il testo
-    private int primaMuta = -1;    // la prima di quelle frasi: lì torna il segnalibro
     private long guardiaScade = 0;
     private final Runnable rinnovo = this::rinnova;
     private final Runnable guardia = this::controllaGuardia;
@@ -186,6 +186,7 @@ final class Regia implements MotoreVoce.Ascolto {
         daFermare = false;
         capitoli = new int[0];
         capitoliFine = null;
+        fermate = null;
         capoversi = null;
         fermoA = 0;
     }
@@ -214,6 +215,10 @@ final class Regia implements MotoreVoce.Ascolto {
         capitoli = inizi != null ? inizi : new int[0];
         capitoliFine = fini;
     }
+
+    /** Le frasi dopo le quali si ferma il timer «Fine del capitolo», dette dalla pagina (anche la
+     *  fine della prosa prima del capitolo 1). null = pagina vecchia: valgono i capitoli. */
+    void fermate(int[] f) { fermate = f; }
 
     /** Il libro caricato era già finito l'ultima volta (servizio rinato). */
     void segnaFinito() { finito = true; }
@@ -277,8 +282,7 @@ final class Regia implements MotoreVoce.Ascolto {
         rifiuti = 0;
         ricreazioni = 0;
         tentativi = 0;
-        muteSaltate = 0; primaMuta = -1;
-        dimenticaLampo();
+        frasiLampo = 0;
         unaPerVolta = false;
         silenziFinti = 0;
         avvisatoLingua = false;
@@ -289,8 +293,6 @@ final class Regia implements MotoreVoce.Ascolto {
             motore.applicaVoce();
         }
     }
-
-    private void dimenticaLampo() { frasiLampo = 0; lampoPos = -1; lampoStessa = 0; }
 
     /** Silenzio e coda vuota: qualunque notizia ancora in viaggio non conta più. */
     private void zitto() {
@@ -309,7 +311,8 @@ final class Regia implements MotoreVoce.Ascolto {
         finito = false;
         suona = true;
         casa.statParte();
-        casa.aggiorna();
+        /* senza primo piano Android può zittire o congelare l'app: meglio fermi che muti «in lettura» */
+        if (!casa.aggiorna()) { arrenditi(NIENTE_MOTORE); return; }
         orologio.togli(rinnovo);
         rinnova();
         int f = casa.chiediFocus();
@@ -366,10 +369,9 @@ final class Regia implements MotoreVoce.Ascolto {
 
     /** Cambio voce a caldo: la frase corrente riparte con la nuova voce. */
     void voceCambiata() {
-        dimenticaLampo(); // nuova voce, nuova fiducia: non eredita i tentativi finiti di quella di prima
+        frasiLampo = 0; // nuova voce, nuova fiducia: non eredita i tentativi finiti di quella di prima
         errori = 0; erroriRete = 0; blocchi = 0;
         tentativi = 0; rifiuti = 0; ricreazioni = 0;
-        muteSaltate = 0; primaMuta = -1;
         ripiegata = false;
         unaPerVolta = false;
         silenziFinti = 0;
@@ -434,6 +436,13 @@ final class Regia implements MotoreVoce.Ascolto {
     boolean fineCapitolo() { return timer.capitolo; }
     long timerResto() { return timer.resto(orologio.adesso()); }
 
+    /** Uno stop voluto disdice anche il timer, e la pagina deve saperlo (ne mostra il conto). */
+    void disdiciTimer() {
+        if (timer == Regole.Timer.SPENTO) return;
+        azzeraTimer();
+        casa.timerAnnullato();
+    }
+
     private void azzeraTimer() {
         orologio.togli(sveglia);
         timer = Regole.Timer.SPENTO;
@@ -483,7 +492,7 @@ final class Regia implements MotoreVoce.Ascolto {
     }
 
     /** Con la frase i, finita, si deve smettere: sono scaduti i minuti, o è finito il capitolo. */
-    private boolean finisceCapitolo(int i) { return Regole.fineCapitolo(capitoli, capitoliFine, i); }
+    private boolean finisceCapitolo(int i) { return Regole.fineCapitolo(capitoli, capitoliFine, fermate, i); }
     private boolean ultima(int i) { return ultimaDeiMinuti(i) || timer.capitolo && finisceCapitolo(i); }
     private boolean ultimaDeiMinuti(int i) { return daFermare && (i >= fermaEntro || chiudePeriodo(i)); }
 
@@ -513,10 +522,12 @@ final class Regia implements MotoreVoce.Ascolto {
         if (chiusa) return;
         orologio.togli(troppoLento);
         if (!ok) { // motore non legato: ritenta fra 5 s (max 5 volte di fila)
+            /* la voce capricciosa (generativa, o del Lettore) non si aspetta: cede subito */
+            if (suona && motore.delicata() && ripiega()) { tentativi = 0; riprovaTra(300); return; }
             tentativi++;
             if (tentativi <= 5) { orologio.tra(ritenta, 5000); return; }
             tentativi = 0; // il prossimo play riparte da zero
-            if (suona) arrenditi(NIENTE_MOTORE);
+            if (suona) cambiaVoce(NIENTE_MOTORE);
             return;
         }
         tentativi = 0;
@@ -563,7 +574,7 @@ final class Regia implements MotoreVoce.Ascolto {
             rifiuti++;
             if (rifiuti < 5) { riprovaTra(800); return; }
             rifiuti = 0;
-            if (!ricrea()) arrenditi(NIENTE_MOTORE);
+            if (!ricrea()) cambiaVoce(NIENTE_MOTORE);
             return;
         }
         rifiuti = 0;
@@ -660,6 +671,8 @@ final class Regia implements MotoreVoce.Ascolto {
         while (coda.peek() != b) {
             Brano p = coda.poll();
             if (p.guasto || p.muto) { nonDetto(p); return; }
+            /* né inizio né fine: di lei non è uscito niente che si sappia, e non si dà per letta */
+            if (!p.silenzio() && !p.cominciato && pronunciabile(p.testo)) { nonDetto(p); return; }
             if (p.ultimo && !p.silenzio()) {
                 if (p.pos != pos) vaiA(p.pos, 0);
                 fraseDetta(p);
@@ -746,8 +759,7 @@ final class Regia implements MotoreVoce.Ascolto {
 
     private void fraseDetta(Brano b) {
         detta = b.pos == pos;
-        if (pronunciabile(b.testo)) { muteSaltate = 0; primaMuta = -1; } // audio vero: tutto in ordine
-        dimenticaLampo();
+        frasiLampo = 0;
         errori = 0; erroriRete = 0;
         blocchi = 0;
     }
@@ -788,7 +800,7 @@ final class Regia implements MotoreVoce.Ascolto {
             dopoPausa(b.pos + 1, b.attesa);
             return;
         }
-        if (!b.guasto && !pronunciabile(b.testo)) { // "* * *": è giusto che taccia
+        if (!pronunciabile(b.testo)) { // "* * *": è giusto che taccia, errore o no
             vaiA(b.pos, 0);
             detta = true;
             if (b.pos + 1 >= frasi.size()) libroFinito();
@@ -809,8 +821,9 @@ final class Regia implements MotoreVoce.Ascolto {
         riprovaTra(700);
     }
 
-    /** La voce in uso non sa leggere questa frase: una volta sola per play si passa alla
-     *  migliore italiana sul dispositivo, dalla stessa frase; se cede anche quella, basta. */
+    /** La voce in uso non ce la fa (non legge, rifiuta, non si prepara): una volta sola per play
+     *  si passa alla migliore italiana sul dispositivo, dalla stessa frase; se cede anche
+     *  quella, basta. È l'unica strada verso la resa. */
     private void cambiaVoce(String motivo) {
         if (ripiega()) riprovaTra(300);
         else arrenditi(motivo);
@@ -821,43 +834,22 @@ final class Regia implements MotoreVoce.Ascolto {
         ripiegata = true;
         errori = 0; erroriRete = 0;
         blocchi = 0;
+        rifiuti = 0;
+        frasiLampo = 0;
         zitto();
         casa.evento("voceko", pos, suona);
         return true;
     }
 
+    /** "Fatto" senza che si sia sentito niente: si riprova la stessa frase, poi la si prova con
+     *  la classica, poi ci si ferma LÌ. Saltarla, a schermo spento, vorrebbe dire perderla senza
+     *  accorgersene; e se è l'ultima, dichiarare finito un libro che non lo è. Chi ascolta può
+     *  sempre passare oltre col tasto avanti. */
     private void fineSenzaAudio() {
-        if (lampoPos == pos) lampoStessa++;
-        else { lampoPos = pos; lampoStessa = 1; }
-        /* alla 4ª volta di fila della STESSA frase (anche con la voce di riserva)
-           è davvero vuota per il motore: si prosegue col normale avanzamento */
-        if (lampoStessa < 4) {
-            frasiLampo++;
-            if (frasiLampo >= (motore.delicata() ? 2 : 3)) { // tipico: voce in rete senza connessione
-                frasiLampo = 0;
-                ripiega();
-            }
-            riprovaTra(900);
-            return;
-        }
-        /* frase saltata perché muta. Se ne capitano 3 DI FILA non è il testo
-           a essere vuoto ma il motore a non produrre audio: invece di sfogliare
-           il libro in silenzio (a schermo spento, in auto) si torna alla prima
-           frase muta e ci si ferma, col segnalibro al suo posto. */
-        if (muteSaltate == 0) primaMuta = pos;
-        muteSaltate++;
-        dimenticaLampo();
-        if (muteSaltate >= 3) {
-            sposta(primaMuta);
-            muteSaltate = 0; primaMuta = -1;
-            arrenditi(VOCE_MUTA);
-            casa.evento("pos", pos, false);
-        } else if (pos + 1 >= frasi.size()) {
-            libroFinito();
-        } else {
-            detta = true;
-            if (!basta(pos)) dopoPausa(pos + 1, pausaDopo(pos));
-        }
+        frasiLampo++;
+        if (frasiLampo < (motore.delicata() ? 2 : 3)) { riprovaTra(900); return; }
+        frasiLampo = 0;
+        cambiaVoce(VOCE_MUTA);
     }
 
     private int pausaDopo(int i) {

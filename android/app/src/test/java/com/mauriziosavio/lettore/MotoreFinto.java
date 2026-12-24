@@ -13,7 +13,7 @@ import java.util.function.ToLongFunction;
  * "copione" decide la sorte di ogni testo.
  */
 final class MotoreFinto implements MotoreVoce {
-    enum Sorte { NORMALE, MUTA, ERRORE, ERRORE_RETE, BLOCCATA, SENZA_NOTIZIE, SENZA_FINE }
+    enum Sorte { NORMALE, MUTA, ERRORE, ERRORE_RETE, BLOCCATA, SENZA_NOTIZIE, SENZA_FINE, SALTATA }
     static final int MS_CARATTERE = 70;
 
     static final class Brano {
@@ -30,6 +30,7 @@ final class MotoreFinto implements MotoreVoce {
     boolean nascePronto = true;      // l'esito della preparazione
     boolean preparaRisponde = true;  // false = onInit non arriva mai
     boolean parlaAccetta = true;
+    boolean rifiutaScelta = false;   // speak() rifiutato solo con la voce scelta
     boolean diceInizio = true;
     boolean diceParole = false;      // un avviso ogni parola
     boolean haRiserva = true;        // c'è un'altra voce italiana sul dispositivo
@@ -97,6 +98,7 @@ final class MotoreFinto implements MotoreVoce {
 
     @Override public boolean parla(String testo, String id, boolean svuota) {
         if (!parlaAccetta || !pronto) return false;
+        if (rifiutaScelta && voce.equals("scelta")) return false;
         if (svuota) azzera();
         consegnati.add(testo);
         if (casa != null) casa.mosse.add("voce");
@@ -150,6 +152,7 @@ final class MotoreFinto implements MotoreVoce {
         }
         Sorte s = sorti.get(b.id);
         if (s == Sorte.SENZA_NOTIZIE) return;
+        if (s == Sorte.SALTATA) { concludi(g); return; } // buttata via senza dire niente
         if (s == Sorte.MUTA) { poi(g, 5, () -> { concludi(g); ascolto.suFine(b.id); }); return; }
         if (s == Sorte.ERRORE || s == Sorte.ERRORE_RETE) {
             poi(g, 5, () -> { concludi(g); ascolto.suErrore(b.id, codice(s)); });
@@ -185,8 +188,16 @@ final class MotoreFinto implements MotoreVoce {
     @Override public void ferma() { azzera(); }
     @Override public void chiudi() { azzera(); creato = false; pronto = false; }
     @Override public void applicaVoce() { voce = "scelta"; }
+    /** Come MotoreSistema: senza un'istanza non c'è un elenco di voci da cui scegliere... */
     @Override public boolean ripiega() {
-        if (!haRiserva || voce.equals("riserva")) return false;
+        if (!creato || !haRiserva || voce.equals("riserva")) return false;
+        voce = "riserva";
+        return true;
+    }
+    /** ...ma la classica si può chiedere anche prima: varrà in prepara() (è il caso del Lettore che cede). */
+    @Override public boolean ripiegaClassica() {
+        if (creato) return ripiega();
+        if (!haRiserva) return false;
         voce = "riserva";
         return true;
     }

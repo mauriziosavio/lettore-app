@@ -51,6 +51,12 @@ final class VoceLettore {
 
     boolean installata() { return !rimozione && magazzino.installato() && !bloccata(); }
 
+    /** Guasta, ma i file sono ancora sul telefono: si possono togliere, e con loro il blocco. */
+    synchronized boolean eliminabile() {
+        return inCorso == null && casa.adatto() && bloccata()
+            && (magazzino.installato() || magazzino.scaricati() > 0);
+    }
+
     private boolean bloccata() { return appesa || casa.bloccata(); }
 
     String guasto() { return guasto; }
@@ -222,6 +228,8 @@ final class VoceLettore {
                 casa.sblocca();
             });
             tolta = !magazzino.installato() && magazzino.scaricati() == 0;
+            /* i file se ne sono andati, quindi il nativo è tornato: un collaudo appeso non conta più */
+            if (tolta) appesa = false;
             if (tolta && dallUtente) synchronized (casa.lucchettoScelta()) {
                 if (VociLettore.numero(casa.scelta()) >= 0) casa.scegli("");
             }

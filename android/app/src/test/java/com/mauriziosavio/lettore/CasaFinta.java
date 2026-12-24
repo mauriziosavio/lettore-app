@@ -19,7 +19,12 @@ final class CasaFinta implements Regia.Casa {
 
     @Override public void salva() { if (regia != null) segnalibro = regia.pos(); }
     @Override public void evento(String azione, int i, boolean suona) { eventi.add(azione + ":" + i + ":" + suona); }
-    @Override public void aggiorna() { mosse.add(regia != null && regia.suona() ? "primo piano" : "a riposo"); }
+    boolean primoPianoNegato = false; // Android rifiuta startForeground
+    @Override public boolean aggiorna() {
+        mosse.add(regia != null && regia.suona() ? "primo piano" : "a riposo");
+        return !primoPianoNegato;
+    }
+    @Override public void timerAnnullato() { eventi.add("annullato"); }
     @Override public int chiediFocus() { mosse.add("focus"); return focus; }
     @Override public void presentati() { mosse.add("presenti"); }
     @Override public void errore(String motivo) { eventi.add("errore:" + motivo + ":" + regia.suona()); }

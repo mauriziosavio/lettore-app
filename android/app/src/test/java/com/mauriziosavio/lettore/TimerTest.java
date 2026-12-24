@@ -368,4 +368,70 @@ public class TimerTest extends BancoDiProva {
         for (String s : new String[]{"Ma se,", "e allora", "«Vieni», ", ""}) assertFalse(s, Regole.chiudePeriodo(s, 100));
         assertTrue(Regole.chiudePeriodo("Capitolo tre", 950));
     }
+
+    /* ---- le fermate dette dalla pagina (play con "fini") ---- */
+
+    @Test public void v7_siFermaAllaFineDellaProsaPrimaDelPrimoCapitolo() {
+        List<String> f = frasi(12);
+        leggi(f, 0);
+        /* prosa senza titolo (0..2), poi il capitolo 1 (3..11): per la regola del nativo la prosa
+           non è un capitolo, e il timer si leggerebbe anche tutto il primo */
+        regia.capitoli(new int[]{3}, new int[]{11});
+        regia.fermate(new int[]{2, 11});
+        regia.timerCapitolo();
+        orologio.avanza(60_000);
+        fermoSu(3, "timercapitolo");
+        assertEquals(f.subList(0, 3), motore.testiSentiti());
+    }
+
+    @Test public void v7_conLeFermateNonContanoNeFNeLaRegolaPropria() {
+        leggi(frasi(12), 0);
+        regia.capitoli(new int[]{0, 4}, new int[]{3, 11});
+        regia.fermate(new int[]{6});
+        regia.timerCapitolo();
+        orologio.avanza(60_000);
+        fermoSu(7, "timercapitolo");
+        /* un elenco vuoto vuol dire «da nessuna parte»; il libro dopo torna alle regole di prima */
+        monta();
+        leggi(frasi(12), 0);
+        regia.capitoli(new int[]{0, 4}, new int[]{3, 11});
+        regia.fermate(new int[0]);
+        regia.timerCapitolo();
+        orologio.avanza(60_000);
+        assertTrue(regia.finito());
+        monta();
+        leggiCapitoli(frasi(12), 0);
+        regia.timerCapitolo();
+        orologio.avanza(60_000);
+        fermoSu(5, "timercapitolo");
+    }
+
+    /* ---- lo stop disdice il timer e lo dice ---- */
+
+    @Test public void v6_loStopAvvisaCheIlTimerEDisdetto() {
+        for (boolean capitolo : new boolean[]{false, true}) {
+            monta();
+            leggi(frasi(20), 0);
+            if (capitolo) regia.timerCapitolo();
+            else regia.timer(60 * 60_000L);
+            orologio.avanza(500);
+            regia.disdiciTimer();
+            regia.pausa();
+            assertEquals(1, casa.quanti("annullato"));
+            assertEquals(Regole.Timer.SPENTO, regia.timer());
+            regia.disdiciTimer(); // senza timer non c'è niente da dire
+            assertEquals(1, casa.quanti("annullato"));
+        }
+    }
+
+    @Test public void v6_ancheSeSiStavaSoloFinendoLaFrase() {
+        leggi(frasi(20), 0);
+        regia.timer(1_000);
+        orologio.avanza(1_500); // scaduto a metà frase: la sta finendo
+        assertTrue(regia.suona());
+        regia.disdiciTimer();
+        regia.pausa();
+        assertEquals(1, casa.quanti("annullato"));
+    }
+
 }

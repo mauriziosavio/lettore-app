@@ -169,6 +169,7 @@ public class GuastiTest extends BancoDiProva {
         assertEquals(3, motore.preparazioni); // la prima più due
         assertFalse(regia.suona());
         assertTrue(casa.ha("errore:motore:false"));
+        assertEquals("prima di arrendersi si prova la classica, una volta", 1, casa.quanti("voceko"));
         assertEquals(1, casa.segnalibro);
     }
 
@@ -210,6 +211,23 @@ public class GuastiTest extends BancoDiProva {
         assertEquals(f, motore.testiSentiti());
     }
 
+    @Test public void v10_seAndroidNegaIlPrimoPianoNonSiLeggeESiAvvisa() {
+        casa.primoPianoNegato = true;
+        leggi(frasi(3), 1);
+        orologio.avanza(60_000);
+        assertFalse(regia.suona());
+        assertTrue(motore.consegnati.isEmpty());
+        assertFalse("né focus né audio nostro", casa.mosse.contains("focus") || casa.mosse.contains("presenti"));
+        assertFalse("mai annunciata in lettura", casa.ha("stato:1:true"));
+        assertEquals(1, casa.quanti("errore:motore:false"));
+        assertEquals(1, casa.segnalibro);
+        assertFalse(casa.statAperta);
+        casa.primoPianoNegato = false;
+        regia.salta(-1, 0, true);
+        orologio.avanza(60_000);
+        assertEquals(frasi(3).subList(1, 3), motore.testiSentiti());
+    }
+
     /* ---- N10 ---- */
 
     @Test public void n10_aLibroFinitoSiRicominciaDallInizio() {
@@ -233,6 +251,92 @@ public class GuastiTest extends BancoDiProva {
         regia.salta(-1, 0, true);
         orologio.avanza(1_000);
         assertEquals(f.get(2), motore.testiSentiti().get(0));
+    }
+
+    /* ---- una frase pronunciabile non sentita non si salta MAI ---- */
+
+    @Test public void v5_unaSolaFraseMutaCiSiFermaLiConLAvviso() {
+        List<String> f = frasi(5);
+        motore.copione = t -> t.equals(f.get(1)) ? MotoreFinto.Sorte.MUTA : MotoreFinto.Sorte.NORMALE;
+        leggi(f, 0);
+        orologio.avanza(120_000);
+        assertFalse(regia.suona());
+        assertEquals(1, casa.segnalibro);
+        assertEquals(1, regia.pos());
+        assertEquals(1, casa.quanti("errore:muto:false"));
+        assertEquals(f.subList(0, 1), motore.testiSentiti());
+        assertEquals("tre prove con la scelta, tre con la classica", 6, Collections.frequency(motore.consegnati, f.get(1)));
+    }
+
+    @Test public void v5_lUltimaFraseMutaNonDichiaraLaFine() {
+        for (int mute = 1; mute <= 2; mute++) {
+            monta();
+            List<String> f = frasi(4);
+            int da = f.size() - mute;
+            motore.copione = t -> f.indexOf(t) >= da ? MotoreFinto.Sorte.MUTA : MotoreFinto.Sorte.NORMALE;
+            leggi(f, 0);
+            orologio.avanza(120_000);
+            assertFalse(regia.suona());
+            assertFalse(regia.finito());
+            assertEquals(0, casa.libriFiniti);
+            assertEquals(0, casa.quanti("fine"));
+            assertEquals(da, casa.segnalibro);
+            assertTrue(casa.ha("errore:muto:false"));
+        }
+    }
+
+    @Test public void v5_unaFraseButtataViaSenzaAvvisiNonContaComeSentita() {
+        List<String> f = frasi(5);
+        int[] volte = {0};
+        motore.accettaSilenzi = true;
+        motore.copione = t -> t.equals(f.get(2)) && volte[0]++ == 0
+            ? MotoreFinto.Sorte.SALTATA : MotoreFinto.Sorte.NORMALE;
+        leggi(f, 0);
+        orologio.avanza(120_000);
+        assertEquals(f, motore.testiSentiti());
+        assertTrue(regia.finito());
+    }
+
+    @Test public void v5_laRigaDiSoliSegniPassaAncheSeIlMotoreSbaglia() {
+        List<String> f = Arrays.asList(frasi(1).get(0), "* * *", frasi(2).get(1), "— … —");
+        motore.copione = t -> t.contains("frase") ? MotoreFinto.Sorte.NORMALE : MotoreFinto.Sorte.ERRORE;
+        leggi(f, 0);
+        orologio.avanza(60_000);
+        assertEquals(Arrays.asList(f.get(0), f.get(2)), motore.testiSentiti());
+        assertTrue(regia.finito());
+        assertEquals(0, casa.quanti("errore"));
+    }
+
+    /* ---- ogni resa del motore passa dall'unico ripiego sulla classica ---- */
+
+    @Test public void v11_laVoceCheRifiutaDiParlareCedeAllaClassicaSullaStessaFrase() {
+        for (boolean generativa : new boolean[]{false, true}) {
+            monta();
+            motore.generativa = generativa;
+            motore.rifiutaScelta = true;
+            List<String> f = frasi(4);
+            leggi(f, 1);
+            orologio.avanza(120_000);
+            assertEquals(f.subList(1, 4), motore.testiSentiti());
+            assertEquals(1, casa.quanti("voceko:1:true"));
+            assertEquals(0, casa.quanti("errore"));
+        }
+    }
+
+    @Test public void v11_laVoceDelLettoreCheNonSiPreparaCedeAllaClassica() {
+        MotoreFinto neurale = new MotoreFinto(orologio);
+        neurale.generativa = true;
+        neurale.nascePronto = false; // fili non partiti, o sintesi occupata
+        regia = new Regia(new MotoreDoppio(motore, neurale, () -> 0, v -> { }), orologio, casa);
+        casa.regia = regia;
+        List<String> f = frasi(4);
+        leggi(f, 1);
+        orologio.avanza(10_000);
+        assertEquals("subito, non dopo mezzo minuto di silenzio", f.get(1), motore.testiSentiti().get(0));
+        orologio.avanza(60_000);
+        assertEquals(f.subList(1, 4), motore.testiSentiti());
+        assertEquals(1, casa.quanti("voceko:1:true"));
+        assertEquals(0, casa.quanti("errore"));
     }
 
     /* ---- callback strani ---- */

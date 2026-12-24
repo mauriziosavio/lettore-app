@@ -6,9 +6,13 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.SystemClock;
 import android.support.v4.media.MediaBrowserCompat;
+
+import androidx.core.content.ContextCompat;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -38,7 +42,9 @@ import java.util.function.BooleanSupplier;
 public class ServizioVeroTest {
     private final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
     private final List<JSObject> eventi = new CopyOnWriteArrayList<>();
+    private final List<JSObject> risposte = new CopyOnWriteArrayList<>();
     private LetturaServicePlugin ponte;
+    private volatile boolean negato = false; // Android non lascia avviare il servizio in primo piano
 
     private static void sulPrincipale(Runnable r) {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(r);
@@ -54,9 +60,15 @@ public class ServizioVeroTest {
 
     private SharedPreferences prefs() { return c.getSharedPreferences("lettura", Context.MODE_PRIVATE); }
 
-    private static PluginCall chiamata(String dati) throws Exception {
+    private boolean evento(String azione, String campo, String valore) {
+        for (JSObject o : eventi)
+            if (azione.equals(o.optString("azione")) && valore.equals(o.optString(campo))) return true;
+        return false;
+    }
+
+    private PluginCall chiamata(String dati) throws Exception {
         return new PluginCall(null, "LetturaService", "1", "prova", new JSObject(dati)) {
-            @Override public void resolve(JSObject o) { }
+            @Override public void resolve(JSObject o) { risposte.add(o); }
             @Override public void resolve() { }
         };
     }
@@ -73,7 +85,13 @@ public class ServizioVeroTest {
         pulisci();
         sulPrincipale(() -> {
             ponte = new LetturaServicePlugin() {
-                @Override public Context getContext() { return c; }
+                @Override public Context getContext() {
+                    return !negato ? c : new ContextWrapper(c) {
+                        @Override public ComponentName startForegroundService(Intent i) {
+                            throw new IllegalStateException("negato");
+                        }
+                    };
+                }
                 @Override protected void notifyListeners(String nome, JSObject o) { eventi.add(o); }
             };
             ponte.load();
@@ -124,6 +142,10 @@ public class ServizioVeroTest {
         sulPrincipale(() -> { });
         assertEquals(45, ReadingService.timerCorrente().minuti(), 0);
         assertTrue(ReadingService.timerCorrente().resto(SystemClock.elapsedRealtime()) <= 35 * 60_000L);
+        sulPrincipale(ReadingService::fermaStatica); // lo stop lo disdice, e la pagina lo viene a sapere
+        sulPrincipale(() -> { });
+        assertTrue(evento("timer", "annullato", "true"));
+        assertEquals(0, ReadingService.timerCorrente().minuti(), 0);
     }
 
     @Test public void unSaltoRifiutatoNonCambiaLaVelocitaUnoAccettatoHaRisposta() {
@@ -163,20 +185,46 @@ public class ServizioVeroTest {
         assertEquals(0, p[1]);
     }
 
+    /** Le porte di play(): rifiutato, accettato, salvato su disco, riletto a freddo. */
     @Test public void lUltimaFraseDiOgniCapitoloArrivaFinoAlDisco() throws Exception {
-        PluginCall play = chiamata("{\"frasi\":[\"Uno.\",\"Due.\",\"Tre.\"],\"pagine\":[1,1,1],"
-            + "\"pause\":[100,100,100],\"capitoli\":[{\"i\":0,\"t\":\"Primo\",\"p\":1,\"f\":1}],"
-            + "\"chiave\":\"effe\",\"versione\":\"" + SystemClock.elapsedRealtime() + "\",\"titolo\":\"Prova\"}");
+        String dati = "{\"frasi\":[\"Uno.\",\"Due.\",\"Tre.\"],\"pagine\":[1,1,1],"
+            + "\"pause\":[100,100,100],\"capitoli\":[{\"i\":0,\"t\":\"Primo\",\"p\":1,\"f\":1}],\"fini\":[0,2],"
+            + "\"chiave\":\"effe\",\"versione\":\"" + SystemClock.elapsedRealtime() + "\",\"titolo\":\"Prova\"}";
+        negato = true;
+        PluginCall rifiutato = chiamata(dati);
+        sulPrincipale(() -> ponte.play(rifiutato));
+        aspetta("la risposta", () -> !risposte.isEmpty());
+        assertFalse(risposte.get(0).optBoolean("ok", true));
+        assertTrue(evento("errore", "chiave", "effe"));
+        String[] chiave = new String[1];
+        sulPrincipale(() -> ReadingService.posizione(c, chiave));
+        assertFalse("niente resta in coda", "effe".equals(chiave[0]));
+
+        negato = false;
+        risposte.clear();
+        PluginCall play = chiamata(dati);
         sulPrincipale(() -> {
             ponte.play(play);
             ReadingService.pausaStatica();
         });
+        aspetta("la risposta", () -> !risposte.isEmpty());
+        assertTrue(risposte.get(0).optBoolean("ok", false));
         File libro = new File(c.getFilesDir(), "libro.json");
         aspetta("l'ultima frase del capitolo nel libro salvato", () -> {
             try {
                 String s = new String(Files.readAllBytes(libro.toPath()), StandardCharsets.UTF_8);
-                return s.contains("\"chiave\":\"effe\"") && s.contains("\"f\":1");
+                return s.contains("\"chiave\":\"effe\"") && s.contains("\"f\":1") && s.contains("\"fini\":[0,2]");
             } catch (Exception e) { return false; }
         });
+        aspetta("il libro annunciato", () -> "Prova".equals(prefs().getString("titolo", "")));
+
+        /* le preferenze parlano di un altro libro: a freddo quello sul disco non si legge per lui */
+        ReadingService.fermaStatica();
+        aspetta("il servizio spento", () -> !ReadingService.vivo());
+        prefs().edit().putString("chiave", "un altro").commit();
+        eventi.clear();
+        sulPrincipale(() -> ContextCompat.startForegroundService(c,
+            new Intent(c, ReadingService.class).setAction(ReadingService.AZ_PLAY)));
+        aspetta("il rifiuto", () -> evento("errore", "motivo", "libro"));
     }
 }

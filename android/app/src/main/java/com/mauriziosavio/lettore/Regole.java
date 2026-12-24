@@ -168,6 +168,14 @@ final class Regole {
         return !dette && fineCapitolo(inizi, i);
     }
 
+    /** fermate = le frasi dopo cui fermarsi, calcolate dalla pagina (compresa la prosa prima del
+     *  capitolo 1, che qui sotto non si riconoscerebbe): se ci sono, non conta altro. */
+    static boolean fineCapitolo(int[] inizi, int[] fini, int[] fermate, int i) {
+        if (fermate == null) return fineCapitolo(inizi, fini, i);
+        for (int f : fermate) if (f == i) return true;
+        return false;
+    }
+
     /** La frase finisce con un segno che chiude, o con una pausa lunga (un titolo): non è un
      *  pezzo di un periodo spezzato perché troppo lungo. */
     static boolean chiudePeriodo(String frase, int pausa) {

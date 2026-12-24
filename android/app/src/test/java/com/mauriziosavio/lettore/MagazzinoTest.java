@@ -629,6 +629,24 @@ public class MagazzinoTest {
             assertFalse(v.scarica());
         } finally { t.nativo.countDown(); }
         assertTrue("tornato il nativo si può togliere", v.elimina());
+        t.incantata = false;
+        assertEquals("tolta, il blocco non resta", "scaricabile", v.adesso().stato);
+        assertTrue(v.scarica());
+    }
+
+    @Test public void v12_bloccataDopoDueCrashSiPuoTogliereERiscaricare() {
+        Telefono t = new Telefono();
+        VoceLettore v = new VoceLettore(magazzino, t, Runnable::run);
+        v.scarica();
+        assertFalse(v.eliminabile());
+        t.aperture = 2; // due morti aprendo il modello
+        assertEquals("no:guasta", v.adesso().stato + ":" + v.adesso().motivo);
+        assertTrue("il pacchetto è ancora lì: la pagina deve poterlo togliere", v.eliminabile());
+        assertTrue(v.elimina());
+        assertEquals("scaricabile", v.adesso().stato);
+        assertFalse(v.eliminabile());
+        assertTrue(v.scarica());
+        assertEquals("pronta", v.adesso().stato);
     }
 
     @Test public void collaudoFallito_laSceltaSalvataResta() {

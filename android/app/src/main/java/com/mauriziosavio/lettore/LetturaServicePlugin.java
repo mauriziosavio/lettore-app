@@ -192,7 +192,10 @@ public class LetturaServicePlugin extends Plugin {
     static void emitErrore(String motivo, int i, boolean playing) {
         /* "libro" = nel servizio non c'è nessun libro: niente chiave, o la pagina con un libro aperto
            lo prenderebbe per l'avviso di un altro e non direbbe nulla */
-        String chiave = "libro".equals(motivo) ? null : ReadingService.chiaveCorrente();
+        emitErrore(motivo, i, playing, "libro".equals(motivo) ? null : ReadingService.chiaveCorrente());
+    }
+
+    static void emitErrore(String motivo, int i, boolean playing, String chiave) {
         try {
             LetturaServicePlugin p = instance;
             if (p != null) {
@@ -225,6 +228,21 @@ public class LetturaServicePlugin extends Plugin {
         } catch (Throwable ignored) { }
     }
 
+    /** Uno stop (dalla pagina, o «Chiudi») ha disdetto il timer: {azione:"timer", annullato:true,
+     *  chiave}. La pagina toglie il tempo rimasto senza proporre di rimetterlo. */
+    static void emitTimerAnnullato(String chiave) {
+        try {
+            LetturaServicePlugin p = instance;
+            if (p != null) {
+                JSObject o = new JSObject();
+                o.put("azione", "timer");
+                o.put("annullato", true);
+                libro(o, chiave);
+                p.notifyListeners("mediaAction", o);
+            }
+        } catch (Throwable ignored) { }
+    }
+
     /** Karaoke: la voce sta pronunciando la parola che inizia al carattere "da" della frase i. */
     static void emitParola(int i, int da) {
         try {
@@ -242,7 +260,9 @@ public class LetturaServicePlugin extends Plugin {
 
     /** Consegna l'intero libro al motore nativo e avvia la lettura da "da". dolce:true = è un ▶
      *  dell'utente: se "da" è dove si era fermato da più di dieci minuti si riparte dalla frase
-     *  prima, mai oltre l'inizio del capoverso (capoversi = prima frase di ognuno). */
+     *  prima, mai oltre l'inizio del capoverso (capoversi = prima frase di ognuno). fini = le frasi
+     *  dopo cui si ferma il timer «Fine del capitolo»: se c'è, vale solo questo. → {ok}: false =
+     *  non è partito (libro vuoto, servizio rifiutato); un rifiuto successivo arriva come "errore". */
     @PluginMethod
     public void play(PluginCall call) {
         fermaAnteprima();
@@ -286,6 +306,9 @@ public class LetturaServicePlugin extends Plugin {
                     }
                 }
             } catch (Throwable ignored) { }
+            JSArray fi = call.getArray("fini");
+            int[] fini = fi != null ? new int[fi.length()] : null;
+            for (int i = 0; fini != null && i < fini.length; i++) fini[i] = fi.getInt(i);
             // copertina (dataURL base64): diventa album art su Auto e notifica
             byte[] copertina = null;
             try {
@@ -304,9 +327,15 @@ public class LetturaServicePlugin extends Plugin {
                 call.getString("chiave", ""),
                 call.getString("versione", ""),
                 capT, capI, capP, copertina, capoversi,
-                Boolean.TRUE.equals(call.getBoolean("dolce", false)), passo(call), capF);
-        } catch (Throwable ignored) { }
-        call.resolve();
+                Boolean.TRUE.equals(call.getBoolean("dolce", false)), passo(call), capF, fini,
+                ok -> rispondiPlay(call, ok));
+        } catch (Throwable t) { rispondiPlay(call, false); }
+    }
+
+    private static void rispondiPlay(PluginCall call, boolean ok) {
+        JSObject o = new JSObject();
+        o.put("ok", ok);
+        call.resolve(o);
     }
 
     /** ▶ leggero: {chiave, versione, a, rate, dolce} → {serve} (dolce: vedi play). Se il servizio ha già in mano quel

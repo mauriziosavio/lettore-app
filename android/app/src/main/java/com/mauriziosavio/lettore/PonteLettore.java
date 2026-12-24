@@ -132,6 +132,7 @@ final class PonteLettore implements VoceLettore.Casa, Sintesi.Casa {
             boolean no = p.stato.equals(VociNaturali.NO);
             o.put("stato", no ? "nondisponibile" : "ok");
             o.put("motivo", no ? p.motivo : "");
+            if (no && voce.eliminabile()) o.put("eliminabile", true);
             o.put("pacchetto", riga(p));
             o.put("peso", VociLettore.SUPERTONIC.peso);
             o.put("occupa", VociLettore.SUPERTONIC.aperto());

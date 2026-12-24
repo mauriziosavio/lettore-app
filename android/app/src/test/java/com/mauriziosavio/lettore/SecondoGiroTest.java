@@ -154,17 +154,19 @@ public class SecondoGiroTest extends BancoDiProva {
         assertEquals(1, casa.quanti("errore:motore"));
     }
 
-    @Test public void vociNuoveNonEreditanoLeFrasiMute() {
-        List<String> f = frasi(8);
-        motore.copione = t -> t.equals(f.get(1)) || t.equals(f.get(2)) || t.equals(f.get(3))
-            ? MotoreFinto.Sorte.MUTA : MotoreFinto.Sorte.NORMALE;
-        leggi(f, 0);
-        for (int k = 0; k < 600 && regia.pos() < 3; k++) orologio.avanza(100);
-        assertEquals(3, regia.pos()); // due frasi mute già saltate dalla voce di prima
+    @Test public void vociNuoveNonEreditanoITentativiMutiDellaPrima() {
+        List<String> f = frasi(4);
+        motore.copione = t -> t.equals(f.get(1)) ? MotoreFinto.Sorte.MUTA : MotoreFinto.Sorte.NORMALE;
+        leggi(f, 1);
+        for (int k = 0; k < 600 && java.util.Collections.frequency(motore.consegnati, f.get(1)) < 3; k++)
+            orologio.avanza(100);
+        int prima = java.util.Collections.frequency(motore.consegnati, f.get(1));
         regia.voceCambiata();
         orologio.avanza(120_000);
-        assertEquals("la terza muta è la prima della voce nuova", 0, casa.quanti("errore:muto"));
-        assertTrue(motore.testiSentiti().contains(f.get(4)));
+        assertEquals("la voce nuova ha i suoi tre tentativi, e la classica i suoi",
+            prima + 6, java.util.Collections.frequency(motore.consegnati, f.get(1)));
+        assertEquals(1, casa.quanti("errore:muto"));
+        assertEquals(1, regia.pos());
     }
 
     /* ---- file arrivato a metà, copie abbandonate ---- */

@@ -116,12 +116,4 @@ public class RegiaTest extends BancoDiProva {
         assertFalse(regia.suona());
         assertEquals("il segnalibro torna alla prima frase muta", 5, casa.segnalibro);
     }
-
-    @Test public void unaSolaFraseMutaVieneSaltata() {
-        List<String> f = frasi(4);
-        motore.copione = t -> t.equals(f.get(1)) ? MotoreFinto.Sorte.MUTA : MotoreFinto.Sorte.NORMALE;
-        leggi(f, 0);
-        orologio.avanza(120_000);
-        assertEquals(Arrays.asList(f.get(0), f.get(2), f.get(3)), motore.testiSentiti());
-    }
 }
