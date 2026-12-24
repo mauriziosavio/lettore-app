@@ -96,6 +96,10 @@ final class Regia implements MotoreVoce.Ascolto {
     private volatile boolean suona = false;
     private volatile boolean attesaFocus = false; // in pausa per focus rubato: riprende da sola
     private volatile long fineTimer = 0;
+    private volatile boolean fineCapitolo = false; // fermarsi alla fine del capitolo in cui si è
+    private int[] capitoli = new int[0]; // prima frase di ogni capitolo, in ordine
+    private boolean daFermare = false;   // i minuti sono scaduti: si finisce il periodo e basta
+    private int fermaEntro = 0;          // ma non oltre questa frase (periodi spezzati in tanti pezzi)
     private boolean chiusa = false;
 
     private volatile boolean finito = false; // letta l'ultima frase: il prossimo ▶ riparte dall'inizio
@@ -171,7 +175,12 @@ final class Regia implements MotoreVoce.Ascolto {
         parolaCar = -1;
         coda.clear();
         finito = false;
+        daFermare = false;
+        capitoli = new int[0];
     }
+
+    /** Dove cominciano i capitoli del libro appena caricato. */
+    void capitoli(int[] inizi) { capitoli = inizi != null ? inizi : new int[0]; }
 
     /** Il libro caricato era già finito l'ultima volta (servizio rinato). */
     void segnaFinito() { finito = true; }
@@ -225,6 +234,7 @@ final class Regia implements MotoreVoce.Ascolto {
         silenziFinti = 0;
         avvisatoLingua = false;
         if (timerScaduto()) timerFinoA(0); // vecchio di un'altra sera: questo play è voluto
+        daFermare = false;
         if (ripiegata && !suona) {
             ripiegata = false;
             motore.applicaVoce();
@@ -278,6 +288,7 @@ final class Regia implements MotoreVoce.Ascolto {
     private void fermati() {
         zitto();
         suona = false;
+        daFermare = false;
         casa.statFerma();
         casa.salva();
         casa.aggiorna();
@@ -310,6 +321,7 @@ final class Regia implements MotoreVoce.Ascolto {
         attesaFocus = false;
         guardiaScade = 0;
         fineTimer = 0;
+        fineCapitolo = false;
         orologio.togli(guardia);
         orologio.togli(sveglia);
         orologio.togli(ritenta);
@@ -329,6 +341,7 @@ final class Regia implements MotoreVoce.Ascolto {
      *  si ferma tenendo il focus prenotato e riparte da sola. */
     void focusSospeso() {
         if (!suona) return;
+        if (daFermare) { spegni(false); return; } // stava per spegnersi: dopo la telefonata non riparte
         /* un avviso del navigatore dura due secondi: si riprende dall'ultima virgola,
            non dall'inizio della frase (né si ripete una frase già detta tutta) */
         if (detta) daCar = Integer.MAX_VALUE;
@@ -339,18 +352,32 @@ final class Regia implements MotoreVoce.Ascolto {
 
     void focusTornato() {
         if (!attesaFocus) return;
-        if (timerScaduto()) { timerFinoA(0); pausa(); return; } // scaduto durante la telefonata
+        if (timerScaduto()) { spegni(false); return; } // scaduto durante la telefonata
         attesaFocus = false;
         parti();
     }
 
     /* ---- timer di spegnimento ---- */
 
-    void timer(long ms) { timerFinoA(ms > 0 ? orologio.adesso() + ms : 0); }
+    void timer(long ms) {
+        timerFinoA(ms > 0 ? orologio.adesso() + ms : 0);
+        if (suona && !coda.isEmpty()) riempi(); // tolto «Fine del capitolo», si può preparare anche il seguito
+    }
+
+    /** Fermarsi dopo l'ultima frase del capitolo in cui si è: saltando a un altro capitolo vale
+     *  la fine di quello. In un libro senza capitoli (o nell'ultimo) è la fine del libro. */
+    void timerCapitolo() {
+        timerFinoA(0);
+        fineCapitolo = true;
+    }
+
+    boolean fineCapitolo() { return fineCapitolo; }
 
     /** fine = istante assoluto di {@link Orologio#adesso()}; 0 = nessun timer. */
     void timerFinoA(long fine) {
         orologio.togli(sveglia);
+        fineCapitolo = false;
+        daFermare = false;
         fineTimer = fine;
         if (fine > 0) orologio.tra(sveglia, Math.max(0, fine - orologio.adesso()));
     }
@@ -369,9 +396,46 @@ final class Regia implements MotoreVoce.Ascolto {
         long resto = fineTimer - orologio.adesso();
         if (resto > 1000) { orologio.tra(sveglia, resto); return; } // sveglia arrivata in anticipo
         fineTimer = 0;
-        /* anche in attesa del focus (telefonata/navigatore): pausa() azzera
-           attesaFocus, così al ritorno la lettura non riparte */
-        if (suona || attesaFocus) pausa();
+        /* mai una parola tagliata: la frase cominciata si finisce, e se è solo un pezzo di un
+           periodo lungo si arriva al punto */
+        if (suona && (detta ? !chiudePeriodo(pos) : siSente())) {
+            daFermare = true;
+            fermaEntro = pos + 3;
+        } else if (suona || attesaFocus) { // anche in attesa del focus: al ritorno non riparte
+            spegni(false);
+        }
+    }
+
+    /** La frase corrente sta uscendo dalla voce (per i motori che non lo dicono: è stata consegnata). */
+    private boolean siSente() {
+        Brano b = coda.peek();
+        return b != null && !b.silenzio() && b.pos == pos && (b.cominciato || !inizioVisto);
+    }
+
+    private boolean chiudePeriodo(int i) {
+        int[] p = pause;
+        return Regole.chiudePeriodo(frasi.get(i), p != null && i < p.length ? p[i] : 0);
+    }
+
+    /** Con la frase i, finita, si deve smettere: sono scaduti i minuti, o è finito il capitolo. */
+    private boolean ultima(int i) { return ultimaDeiMinuti(i) || fineCapitolo && Regole.fineCapitolo(capitoli, i); }
+    private boolean ultimaDeiMinuti(int i) { return daFermare && (i >= fermaEntro || chiudePeriodo(i)); }
+
+    /** La frase i si è sentita tutta. true = il timer ha chiuso la serata: non si va avanti. */
+    private boolean basta(int i) {
+        if (timerScaduto()) controllaTimer(); // la sveglia può tardare
+        if (!suona) return true;
+        if (!ultima(i)) return false;
+        spegni(!ultimaDeiMinuti(i));
+        return true;
+    }
+
+    /** Il timer ferma la lettura. Il segnalibro va sulla prima frase non ancora sentita. */
+    private void spegni(boolean perCapitolo) {
+        timerFinoA(0);
+        if (detta && pos + 1 < frasi.size()) vaiA(pos + 1, 0);
+        casa.evento(perCapitolo ? "timercapitolo" : "timer", pos, false);
+        pausa();
     }
 
     /* ---- preparazione del motore ---- */
@@ -469,8 +533,10 @@ final class Regia implements MotoreVoce.Ascolto {
     }
 
     private void riempi() {
-        while (codaPos < frasi.size() && (unaPerVolta ? codaCar > 0 : codaPos <= pos + ANTICIPO))
+        while (codaPos < frasi.size() && (unaPerVolta ? codaCar > 0 : codaPos <= pos + ANTICIPO)) {
+            if (codaCar == 0 && codaPos > pos && ultima(codaPos - 1)) return; // lì ci si ferma: il seguito non si prepara
             if (!accoda(false)) return;
+        }
     }
 
     private Brano cerca(String id) {
@@ -515,9 +581,9 @@ final class Regia implements MotoreVoce.Ascolto {
     public void suInizio(String id, long quando) {
         Brano b = cerca(id);
         if (b == null || b.cominciato) return;
-        if (timerScaduto()) { controllaTimer(); return; }
         inizioVisto = true;
         comincia(b, quando);
+        if (timerScaduto()) controllaTimer(); // la sveglia può tardare
     }
 
     private void comincia(Brano b, long quando) {
@@ -525,7 +591,11 @@ final class Regia implements MotoreVoce.Ascolto {
         while (coda.peek() != b) {
             Brano p = coda.poll();
             if (p.guasto || p.muto) { nonDetto(p); return; }
-            if (p.ultimo && !p.silenzio()) fraseDetta(p);
+            if (p.ultimo && !p.silenzio()) {
+                if (p.pos != pos) vaiA(p.pos, 0);
+                fraseDetta(p);
+                if (basta(p.pos)) return;
+            }
         }
         b.cominciato = true;
         b.comincia = quando;
@@ -579,6 +649,7 @@ final class Regia implements MotoreVoce.Ascolto {
         if (b.ultimo) {
             fraseDetta(b);
             if (b.pos + 1 >= frasi.size()) { libroFinito(); return; }
+            if (basta(b.pos)) return;
         }
         if (cieco) {
             /* senza avviso d'inizio non si sa quale frase si sente: niente più anticipo */
@@ -616,6 +687,8 @@ final class Regia implements MotoreVoce.Ascolto {
         zitto();
         suona = false;
         finito = true;
+        daFermare = false;
+        fineCapitolo = false;
         daCar = 0;
         detta = false;
         casa.statFerma();
@@ -648,8 +721,9 @@ final class Regia implements MotoreVoce.Ascolto {
         }
         if (!b.guasto && !pronunciabile(b.testo)) { // "* * *": è giusto che taccia
             vaiA(b.pos, 0);
+            detta = true;
             if (b.pos + 1 >= frasi.size()) libroFinito();
-            else prosegui(b.pos, pausaDopo(b.pos));
+            else if (!basta(b.pos)) prosegui(b.pos, pausaDopo(b.pos));
             return;
         }
         vaiA(b.pos, b.inizio);
@@ -713,7 +787,8 @@ final class Regia implements MotoreVoce.Ascolto {
         } else if (pos + 1 >= frasi.size()) {
             libroFinito();
         } else {
-            dopoPausa(pos + 1, pausaDopo(pos));
+            detta = true;
+            if (!basta(pos)) dopoPausa(pos + 1, pausaDopo(pos));
         }
     }
 
@@ -780,6 +855,7 @@ final class Regia implements MotoreVoce.Ascolto {
         if (!suona || guardiaScade == 0) return;
         long resto = guardiaScade - orologio.adesso();
         if (resto > 1000) { orologio.tra(guardia, resto); return; } // sveglia in anticipo
+        if (daFermare) { spegni(false); return; } // era ora di smettere, e la voce si è incantata
         Brano b = coda.peek();
         if (b != null) { // si riparte da chi doveva farsi sentire
             if (!b.silenzio()) vaiA(b.pos, b.inizio);

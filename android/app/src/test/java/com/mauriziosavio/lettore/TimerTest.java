@@ -1,0 +1,273 @@
+package com.mauriziosavio.lettore;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Random;
+
+/** Il timer: minuti e «Fine del capitolo». Mai una parola tagliata, e il segnalibro sulla
+ *  prima frase non ancora sentita. */
+public class TimerTest extends BancoDiProva {
+    private static final int[] CAPITOLI = {0, 5, 10, 15};
+
+    private void leggiCapitoli(List<String> f, int da) {
+        int[] pause = new int[f.size()];
+        Arrays.fill(pause, PAUSA);
+        regia.carica(f, pause, da, 1f);
+        regia.capitoli(CAPITOLI);
+        regia.avviaNuovo();
+    }
+
+    private void fermoSu(int pos, String evento) {
+        assertFalse(regia.suona());
+        assertEquals(pos, regia.pos());
+        assertEquals(pos, casa.segnalibro);
+        int n = casa.eventi.size();
+        assertEquals(evento + ":" + pos + ":false", casa.eventi.get(n - 2)); // prima il perché, poi lo stato
+        assertEquals("stato:" + pos + ":false", casa.eventi.get(n - 1));
+    }
+
+    /* ---- minuti ---- */
+
+    @Test public void iMinutiFinisconoLaFraseCominciata() {
+        List<String> f = frasi(10);
+        leggi(f, 2);
+        regia.timer(500); // scade a metà della prima frase
+        orologio.avanza(1_000);
+        assertTrue(regia.suona());
+        assertEquals(0, regia.timerResto());
+        orologio.avanza(60_000);
+        assertEquals(f.subList(2, 3), motore.testiSentiti());
+        fermoSu(3, "timer");
+        regia.salta(-1, 0, true); // ▶: si va avanti, e il timer non c'è più
+        orologio.avanza(120_000);
+        assertEquals(f.subList(2, 10), motore.testiSentiti());
+    }
+
+    @Test public void iMinutiFinisconoTuttoIlPeriodoSpezzato() {
+        List<String> f = Arrays.asList("Una frase lunghissima, divisa in pezzi,", "che continua ancora qui senza fermarsi,",
+            "e finisce solo «adesso».", "Un'altra frase.", "Fine.");
+        leggi(f, 0);
+        regia.timer(500);
+        orologio.avanza(60_000);
+        assertEquals(f.subList(0, 3), motore.testiSentiti());
+        fermoSu(3, "timer");
+    }
+
+    @Test public void unPeriodoSenzaFineNonTieneSvegliTuttaLaNotte() {
+        String[] pezzi = new String[30];
+        Arrays.fill(pezzi, "un elenco di cose senza nessun punto,");
+        leggi(Arrays.asList(pezzi), 0);
+        regia.timer(500);
+        orologio.avanza(120_000);
+        assertEquals(4, motore.sentiti.size());
+        fermoSu(4, "timer");
+    }
+
+    @Test public void iMinutiConUnMotoreCheNonDiceQuandoComincia() {
+        motore.diceInizio = false;
+        List<String> f = frasi(6);
+        leggi(f, 0);
+        regia.timer(500);
+        orologio.avanza(60_000);
+        assertEquals(f.subList(0, 1), motore.testiSentiti());
+        fermoSu(1, "timer");
+    }
+
+    @Test public void iMinutiNelSilenzioNonFannoRidireLaFrase() {
+        List<String> f = frasi(6);
+        leggi(f, 0);
+        regia.timer(51 + durata(f.get(0)) + 50);
+        orologio.avanza(60_000);
+        assertEquals(1, motore.sentiti.size());
+        fermoSu(1, "timer");
+    }
+
+    @Test public void iMinutiSullUltimaFraseFinisconoIlLibro() {
+        leggi(frasi(3), 2);
+        regia.timer(500);
+        orologio.avanza(60_000);
+        assertTrue(casa.ha("fine:-1:false"));
+        assertEquals(0, casa.quanti("timer"));
+    }
+
+    @Test public void telefonataMentreSiFinivaLaFrase() {
+        leggi(frasi(6), 0);
+        regia.timer(500);
+        orologio.avanza(800);
+        regia.focusSospeso();
+        fermoSu(0, "timer");
+        regia.focusTornato();
+        orologio.avanza(60_000);
+        assertFalse(regia.suona()); // dopo la telefonata non riparte: era ora di dormire
+    }
+
+    @Test public void pausaMentreSiFinivaLaFrasePoiPlayNonSiFermaPiu() {
+        List<String> f = frasi(6);
+        leggi(f, 0);
+        regia.timer(500);
+        orologio.avanza(800);
+        regia.pausa();
+        regia.salta(-1, 0, true);
+        orologio.avanza(120_000);
+        assertTrue(casa.ha("fine:-1:false"));
+    }
+
+    @Test public void vocePiantataMentreSiFinivaLaFrase() {
+        motore.copione = t -> MotoreFinto.Sorte.BLOCCATA;
+        leggi(frasi(6), 0);
+        regia.timer(500);
+        orologio.avanza(120_000);
+        fermoSu(0, "timer");
+        assertEquals(1, motore.sentiti.size()); // non ricomincia da capo in piena notte
+    }
+
+    /* ---- fine del capitolo ---- */
+
+    @Test public void siFermaDopoLUltimaFraseDelCapitolo() {
+        List<String> f = frasi(20);
+        leggiCapitoli(f, 6);
+        regia.timerCapitolo();
+        orologio.avanza(300_000);
+        assertEquals(f.subList(6, 10), motore.testiSentiti());
+        assertFalse("il capitolo dopo non va nemmeno preparato", motore.consegnati.contains(f.get(10)));
+        fermoSu(10, "timercapitolo");
+        assertFalse(regia.fineCapitolo());
+    }
+
+    @Test public void accesoSullUltimaFraseConIlSeguitoGiaPronto() {
+        List<String> f = frasi(20);
+        leggiCapitoli(f, 4);
+        orologio.avanza(1_000);
+        assertTrue(motore.consegnati.contains(f.get(6)));
+        regia.timerCapitolo();
+        orologio.avanza(60_000);
+        assertEquals(f.subList(4, 5), motore.testiSentiti());
+        fermoSu(5, "timercapitolo");
+    }
+
+    @Test public void saltandoAUnAltroCapitoloValeLaFineDiQuello() {
+        List<String> f = frasi(20);
+        leggiCapitoli(f, 1);
+        regia.timerCapitolo();
+        orologio.avanza(1_000);
+        regia.salta(12, 0, true);
+        orologio.avanza(300_000);
+        assertEquals(f.subList(12, 15), motore.testiSentiti().subList(1, 4));
+        fermoSu(15, "timercapitolo");
+    }
+
+    @Test public void restaAccesoDopoPausaTelefonataECambioDiVoce() {
+        List<String> f = frasi(20);
+        leggiCapitoli(f, 6);
+        regia.timerCapitolo();
+        orologio.avanza(1_000);
+        regia.pausa();
+        regia.salta(-1, 0, true);
+        orologio.avanza(1_000);
+        regia.focusSospeso();
+        orologio.avanza(20 * 60_000);
+        regia.focusTornato();
+        orologio.avanza(1_000);
+        regia.voceCambiata();
+        orologio.avanza(300_000);
+        fermoSu(10, "timercapitolo");
+    }
+
+    @Test public void spentoAllUltimoMomentoSiVaAvanti() {
+        List<String> f = frasi(20);
+        leggiCapitoli(f, 8);
+        regia.timerCapitolo();
+        orologio.avanza(51 + durata(f.get(8)) + PAUSA + 1_000); // si sente la 9, l'ultima del capitolo
+        assertEquals(9, regia.pos());
+        regia.timer(0);
+        orologio.avanza(300_000);
+        assertEquals(f.subList(8, 20), motore.testiSentiti());
+    }
+
+    @Test public void lUltimoCapitoloFinisceColLibro() {
+        leggiCapitoli(frasi(20), 17);
+        regia.timerCapitolo();
+        orologio.avanza(300_000);
+        assertTrue(casa.ha("fine:-1:false"));
+        assertFalse(regia.fineCapitolo());
+        assertEquals(0, casa.quanti("timer"));
+    }
+
+    @Test public void iMinutiSostituisconoIlCapitoloEViceversa() {
+        List<String> f = frasi(20);
+        leggiCapitoli(f, 1);
+        regia.timerCapitolo();
+        regia.timer(60 * 60_000);
+        assertFalse(regia.fineCapitolo());
+        regia.timerCapitolo();
+        assertEquals(0, regia.timerResto());
+        regia.timer(500);
+        orologio.avanza(60_000);
+        fermoSu(2, "timer");
+    }
+
+    @Test public void unSegnoMutoAFineCapitoloNonFaPassareOltre() {
+        List<String> f = frasi(20);
+        f.set(9, "* * *");
+        motore.copione = t -> t.equals("* * *") ? MotoreFinto.Sorte.MUTA : MotoreFinto.Sorte.NORMALE;
+        leggiCapitoli(f, 8);
+        regia.timerCapitolo();
+        orologio.avanza(300_000);
+        fermoSu(10, "timercapitolo");
+    }
+
+    @Test public void conMotoriDiOgniCarattereSiFermaSempreLi() {
+        Random caso = new Random(7);
+        for (int giro = 0; giro < 2_000; giro++) {
+            monta();
+            final Random r = new Random(caso.nextLong());
+            motore.diceInizio = r.nextInt(4) > 0;
+            motore.diceParole = r.nextBoolean();
+            motore.accettaSilenzi = r.nextInt(4) > 0;
+            motore.silenziVeri = r.nextInt(4) > 0;
+            motore.fineDoppia = r.nextBoolean();
+            motore.consegnaAncheDopoFerma = r.nextBoolean();
+            if (motore.diceInizio && motore.accettaSilenzi) // qualche avviso di fine si perde
+                motore.copione = t -> r.nextInt(6) == 0 ? MotoreFinto.Sorte.SENZA_FINE : MotoreFinto.Sorte.NORMALE;
+            List<String> f = frasi(20);
+            int da = r.nextInt(14);
+            leggiCapitoli(f, da);
+            orologio.avanza(r.nextInt(3_000));
+            regia.timerCapitolo();
+            int fine = (regia.pos() / 5 + 1) * 5;
+            orologio.avanza(600_000);
+            String dove = "giro " + giro;
+            if (fine == 20) { assertTrue(dove, casa.ha("fine:-1:false")); continue; }
+            assertFalse(dove, regia.suona());
+            assertEquals(dove, fine, regia.pos());
+            assertTrue(dove, motore.testiSentiti().containsAll(f.subList(da, fine)));
+            assertFalse(dove, motore.testiSentiti().contains(f.get(fine)));
+            assertEquals(dove, 1, casa.quanti("timercapitolo"));
+        }
+    }
+
+    /* ---- le regole ---- */
+
+    @Test public void unaParteSubitoSeguitaDalCapitoloNonEUnaFine() {
+        int[] c = {0, 1, 9, 10};
+        assertFalse(Regole.fineCapitolo(c, 0));
+        assertTrue(Regole.fineCapitolo(c, 8));
+        assertFalse(Regole.fineCapitolo(c, 9));
+        assertFalse(Regole.fineCapitolo(c, 5));
+        assertFalse(Regole.fineCapitolo(new int[0], 5));
+        assertTrue(Regole.fineCapitolo(new int[]{4}, 3)); // la dedica prima del primo capitolo
+    }
+
+    @Test public void qualiFrasiChiudonoUnPeriodo() {
+        for (String s : new String[]{"Ecco.", "«Vieni?»", "Mario disse:", "E poi… ", "(davvero!)", "“Sì.”"})
+            assertTrue(s, Regole.chiudePeriodo(s, 100));
+        for (String s : new String[]{"Ma se,", "e allora", "«Vieni», ", ""}) assertFalse(s, Regole.chiudePeriodo(s, 100));
+        assertTrue(Regole.chiudePeriodo("Capitolo tre", 950));
+    }
+}

@@ -89,6 +89,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
     /* timer chiesto dal JS mentre il servizio non era ancora nato (play a freddo):
        scadenza assoluta in elapsedRealtime, 0 = nessuno. Consumato da sincronizza(). */
     private static long qTimerFine = 0;
+    private static boolean qTimerCapitolo = false; // come sopra, per «Fine del capitolo»
 
     /* scritture di libro.json/copertina: un solo thread, in ordine; un salvataggio
        superato da uno più nuovo prima di cominciare viene saltato */
@@ -305,16 +306,29 @@ public class ReadingService extends MediaBrowserServiceCompat {
     static void timerStatico(double minuti) {
         ReadingService s = instance;
         if (s != null) {
-            synchronized (ReadingService.class) { qTimerFine = 0; }
+            synchronized (ReadingService.class) { qTimerFine = 0; qTimerCapitolo = false; }
             s.main.post(() -> s.regia.timer((long) (minuti * 60_000L)));
             return;
         }
         long ms = (long) (minuti * 60_000L);
         synchronized (ReadingService.class) {
             qTimerFine = ms > 0 ? SystemClock.elapsedRealtime() + ms : 0;
+            qTimerCapitolo = false;
         }
         ReadingService s2 = instance; // nato nel frattempo? consuma subito
         if (s2 != null) s2.main.post(s2::consumaTimerPendente);
+    }
+
+    /** Timer «Fine del capitolo»: vale finché non ferma la lettura o non arriva un altro timer. */
+    static void timerCapitoloStatico() {
+        synchronized (ReadingService.class) { qTimerFine = 0; qTimerCapitolo = true; }
+        ReadingService s = instance;
+        if (s != null) s.main.post(s::consumaTimerPendente);
+    }
+
+    static boolean timerCapitolo() {
+        ReadingService s = instance;
+        return s != null && s.regia.fineCapitolo();
     }
 
     /** Salva la voce scelta e, se il servizio è vivo, la applica subito. */
@@ -508,6 +522,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
         @Override public void salva() { ReadingService.this.salva(); }
         @Override public void evento(String azione, int i, boolean suona) {
             if ("voceko".equals(azione)) LetturaServicePlugin.emitVoceKo(i, suona, motore.inUso());
+            else if (azione.startsWith("timer")) LetturaServicePlugin.emitTimer(i, "timercapitolo".equals(azione));
             else LetturaServicePlugin.emit(azione, i, suona);
         }
         @Override public void aggiorna() { refresh(); }
@@ -548,10 +563,14 @@ public class ReadingService extends MediaBrowserServiceCompat {
         try {
             if (distrutto) return;
             long fine;
+            boolean cap;
             synchronized (ReadingService.class) {
                 fine = qTimerFine;
                 qTimerFine = 0;
+                cap = qTimerCapitolo;
+                qTimerCapitolo = false;
             }
+            if (cap) { regia.timerCapitolo(); return; }
             if (fine <= 0) return;
             long resto = fine - SystemClock.elapsedRealtime();
             if (resto <= 0) return; // già scaduto: ignorato
@@ -589,6 +608,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
                     title = qTitolo; numPages = qNumPages;
                     chiave = qChiave != null ? qChiave : "";
                     capTitoli = qCapT; capFrasi = qCapI; capPagine = qCapP;
+                    regia.capitoli(capFrasi);
                     if (qCopertina != null) copertinaBytes = qCopertina;
                     else senzaCopertina = true;
                     qNuova = false;
@@ -750,6 +770,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
                     else ricordaDovEro(p, segno);
                     regia.carica(nf, nu, Math.max(0, Math.min(nf.size() - 1, p)),
                         Regole.velocita(pr.getFloat("rate", 0), r));
+                    if (!ct.isEmpty()) regia.capitoli(ci);
                     if (daSegno && ch.equals(chPrefs) && pr.getBoolean("finito", false)) regia.segnaFinito();
                     regia.salta(-1, 0, true);
                 });

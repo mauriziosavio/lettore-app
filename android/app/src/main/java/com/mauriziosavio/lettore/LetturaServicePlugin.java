@@ -192,6 +192,24 @@ public class LetturaServicePlugin extends Plugin {
         } catch (Throwable ignored) { }
     }
 
+    /** Il timer ha fermato la lettura, a fine frase (capitolo=false) o a fine capitolo:
+     *  {azione:"timer", capitolo, i, playing:false, chiave}; i = la prima frase non ancora sentita.
+     *  Subito dopo arriva il solito "stato". */
+    static void emitTimer(int i, boolean capitolo) {
+        try {
+            LetturaServicePlugin p = instance;
+            if (p != null) {
+                JSObject o = new JSObject();
+                o.put("azione", "timer");
+                o.put("capitolo", capitolo);
+                o.put("i", i);
+                o.put("playing", false);
+                o.put("chiave", ReadingService.chiaveCorrente());
+                p.notifyListeners("mediaAction", o);
+            }
+        } catch (Throwable ignored) { }
+    }
+
     /** Karaoke: la voce sta pronunciando la parola che inizia al carattere "da" della frase i. */
     static void emitParola(int i, int da) {
         try {
@@ -319,7 +337,8 @@ public class LetturaServicePlugin extends Plugin {
         } catch (Throwable t) { call.resolve(); }
     }
 
-    /** Posizione corrente del motore nativo: {i, playing, chiave, timer (secondi rimasti)}. */
+    /** Posizione corrente del motore nativo: {i, playing, chiave, timer (secondi rimasti),
+     *  timerCapitolo (si ferma a fine capitolo)}. */
     @PluginMethod
     public void getPos(PluginCall call) {
         JSObject o = new JSObject();
@@ -330,6 +349,7 @@ public class LetturaServicePlugin extends Plugin {
             o.put("playing", r[1] == 1);
             o.put("chiave", chiave[0]);
             o.put("timer", r.length > 2 ? r[2] : 0);
+            o.put("timerCapitolo", ReadingService.timerCapitolo());
         } catch (Throwable ignored) {
             o.put("i", -1); o.put("playing", false); o.put("chiave", ""); o.put("timer", 0);
         }
@@ -364,10 +384,15 @@ public class LetturaServicePlugin extends Plugin {
         call.resolve(o);
     }
 
-    /** Timer di spegnimento: {minuti} (anche frazionari); 0 = annulla. */
+    /** Timer di spegnimento: {minuti} (anche frazionari); 0 = annulla. {fineCapitolo:true} = alla
+     *  fine del capitolo in cui si è (minuti non conta). In tutti e due i casi la frase
+     *  cominciata si finisce. */
     @PluginMethod
     public void timer(PluginCall call) {
-        try { ReadingService.timerStatico(call.getDouble("minuti", 0.0)); } catch (Throwable ignored) { }
+        try {
+            if (Boolean.TRUE.equals(call.getBoolean("fineCapitolo", false))) ReadingService.timerCapitoloStatico();
+            else ReadingService.timerStatico(call.getDouble("minuti", 0.0));
+        } catch (Throwable ignored) { }
         call.resolve();
     }
 

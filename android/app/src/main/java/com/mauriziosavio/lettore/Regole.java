@@ -90,6 +90,23 @@ final class Regole {
     }
     static final long ATTESA_PASSO = 5 * 60_000L;
 
+    /** Con la frase i finisce un capitolo? inizi = prima frase di ogni capitolo, in ordine.
+     *  Un capitolo di una o due frasi sole («Parte prima», e subito sotto «Capitolo 1») non
+     *  è una fine: stessa regola in fineCapitoloA della pagina. */
+    static boolean fineCapitolo(int[] inizi, int i) {
+        int k = java.util.Arrays.binarySearch(inizi, i + 1);
+        return k >= 0 && i + 1 - (k > 0 ? inizi[k - 1] : 0) > 2;
+    }
+
+    /** La frase finisce con un segno che chiude, o con una pausa lunga (un titolo): non è un
+     *  pezzo di un periodo spezzato perché troppo lungo. */
+    static boolean chiudePeriodo(String frase, int pausa) {
+        if (pausa >= 500) return true;
+        int k = frase.length() - 1;
+        while (k >= 0 && (Character.isWhitespace(frase.charAt(k)) || "»”\"’')]—–-".indexOf(frase.charAt(k)) >= 0)) k--;
+        return k >= 0 && ".!?…;:".indexOf(frase.charAt(k)) >= 0;
+    }
+
     /** Impronta del contenuto: un libro già sul disco non si riscrive a ogni ▶. */
     static long impronta(java.util.List<String> frasi, int[] pagine, int[] pause, java.util.List<String> capT,
                          int[] capI, int[] capP, byte[] copertina, String... altro) {
