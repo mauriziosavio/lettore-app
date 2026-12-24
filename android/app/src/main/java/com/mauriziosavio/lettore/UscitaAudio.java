@@ -40,11 +40,12 @@ final class UscitaAudio implements Uscita {
     }
 
     @Override
-    public void velocita(float r) {
+    public float velocita(float r) {
         try {
             t.setPlaybackParams(new PlaybackParams().allowDefaults().setPitch(1f).setSpeed(r));
             velocita = r;
         } catch (Throwable ignored) { } // resta quella di prima: meglio lenta che muta
+        return velocita;
     }
 
     @Override public int soglia() { return soglia; }

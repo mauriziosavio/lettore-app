@@ -59,9 +59,13 @@ abstract class BancoNeurale {
     static final class Altoparlante implements Uscita {
         volatile long scritti = 0, usciti = 0;
         float velocita = 1f;
-        @Override public synchronized void velocita(float r) {
+        boolean rifiutaVelocita = false;
+        int richieste = 0;
+        @Override public synchronized float velocita(float r) {
             if (scritti != usciti) throw new AssertionError("velocità cambiata a metà");
-            velocita = r;
+            richieste++;
+            if (!rifiutaVelocita) velocita = r;
+            return velocita;
         }
         int tagli = 0, guardate = 0;
         volatile boolean chiuso = false, morto = false, scoppia = false, nonApre = false;
@@ -99,7 +103,7 @@ abstract class BancoNeurale {
     final List<String> eventi = new ArrayList<>();
     final Map<String, Long> tempi = new java.util.HashMap<>();
     final List<Altoparlante> uscite = Collections.synchronizedList(new ArrayList<>());
-    volatile boolean uscitaRotta = false;
+    volatile boolean uscitaRotta = false, velocitaRifiutata = false;
     volatile java.util.function.LongSupplier ora = () -> 0;
     Modello modello;
     Andatura andatura;
@@ -130,6 +134,7 @@ abstract class BancoNeurale {
         MotoreNeurale m = new MotoreNeurale(sintesi, () -> {
             Altoparlante a = new Altoparlante();
             a.nonApre = uscitaRotta;
+            a.rifiutaVelocita = velocitaRifiutata;
             uscite.add(a);
             return a;
         }, principale::add, r -> {

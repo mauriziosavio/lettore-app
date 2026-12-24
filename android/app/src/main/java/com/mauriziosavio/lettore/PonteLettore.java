@@ -1,6 +1,7 @@
 package com.mauriziosavio.lettore;
 
 import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
@@ -16,6 +17,8 @@ import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -55,11 +58,30 @@ final class PonteLettore implements VoceLettore.Casa, Sintesi.Casa {
     private PonteLettore(Context c) {
         contesto = c;
         memo = c.getSharedPreferences("voce_lettore", Context.MODE_PRIVATE);
-        crash = new Sintesi.Crash(memo.getInt("aperture", 0),
-            n -> memo.edit().putInt("aperture", n).commit());
+        long segno = memo.getLong("segno", 0);
+        crash = new Sintesi.Crash(memo.getInt("aperture", 0), segno,
+            Build.VERSION.SDK_INT >= 30 ? morti(segno) : null,
+            (n, quando) -> memo.edit().putInt("aperture", n).putLong("segno", quando).commit(),
+            System::currentTimeMillis);
         magazzino = new Magazzino(new File(c.getNoBackupFilesDir(), "voce-lettore"), VociLettore.SUPERTONIC);
         voce = new VoceLettore(magazzino, this, fili);
         andatura = new Andatura(memo.getInt("passi", Andatura.PASSI));
+    }
+
+    /** Come sono morti i processi di quest'app (Android 11+). Se il sistema non lo dice,
+     *  l'elenco vuoto: nel dubbio una voce sana non si esclude. */
+    @androidx.annotation.RequiresApi(30)
+    private List<Sintesi.Crash.Morte> morti(long segno) {
+        List<Sintesi.Crash.Morte> l = new ArrayList<>();
+        if (segno == 0) return l;
+        try {
+            String mio = contesto.getPackageName();
+            ActivityManager am = (ActivityManager) contesto.getSystemService(Context.ACTIVITY_SERVICE);
+            for (ApplicationExitInfo i : am.getHistoricalProcessExitReasons(mio, 0, 0))
+                if (mio.equals(i.getProcessName()))
+                    l.add(new Sintesi.Crash.Morte(i.getTimestamp(), i.getReason(), i.getStatus()));
+        } catch (Throwable ignored) { }
+        return l;
     }
 
     /** Il numero della voce del Lettore scelta e utilizzabile; -1 = si legge con quella di sistema. */
@@ -246,27 +268,16 @@ final class PonteLettore implements VoceLettore.Casa, Sintesi.Casa {
     }
 
     @Override
-    public boolean naturaleInstallata() {
-        for (Voci.Voce v : PonteVoci.di(contesto).motore())
-            if (v.generativa && v.italiana() && v.sulDispositivo()) return true;
-        return false;
-    }
+    public List<Voci.Voce> vociDelMotore() { return PonteVoci.di(contesto).risposta(); }
 
-    /** Due fili o quattro? Dipende dal telefono: si prova. Quattro solo se guadagnano davvero,
-     *  perché scaldano di più. */
     @Override
     public boolean collauda() throws Exception {
         SintesiSherpa s = new SintesiSherpa(this);
         int voce0 = VociLettore.numero(VociLettore.nome(0));
-        int scelti = 2;
-        float r = s.prova(2, PROVA, voce0, Andatura.PASSI);
-        if (Runtime.getRuntime().availableProcessors() >= 6) {
-            float q = s.prova(4, PROVA, voce0, Andatura.PASSI);
-            if (q < r * 0.8f) { r = q; scelti = 4; }
-        }
-        int passi = andatura.collaudo(r);
-        memo.edit().putInt("fili", scelti).putInt("passi", passi).putFloat("rapporto", r).apply();
-        return r * passi / Andatura.PASSI < 0.85f;
+        Andatura.Collaudo c = andatura.collauda(fili -> s.prova(fili, PROVA, voce0, Andatura.PASSI),
+            Runtime.getRuntime().availableProcessors());
+        memo.edit().putInt("fili", c.fili).putInt("passi", c.passi).putFloat("rapporto", c.rapporto).apply();
+        return c.svelta;
     }
 
     /* ---- Sintesi.Casa ---- */
@@ -280,5 +291,6 @@ final class PonteLettore implements VoceLettore.Casa, Sintesi.Casa {
 
     @Override public int fili() { return memo.getInt("fili", 2); }
     @Override public void entro() { crash.entro(); }
+    @Override public void parlato() { crash.parlato(); }
     @Override public void uscito(boolean parlato) { crash.uscito(parlato); }
 }

@@ -99,7 +99,8 @@ final class MotoreNeurale implements MotoreVoce {
     private final ArrayDeque<Segno> segni = new ArrayDeque<>();
     private long scritti = 0;            // campioni dati all'uscita dall'ultimo taglio
     private float ritmo = 1f;            // velocità di quello che si sta consegnando
-    private float suonaA = 1f;           // velocità dell'uscita
+    private float suonaA = 1f;           // velocità dell'uscita: quella che ha accettato
+    private float chiesta = 1f;          // l'ultima chiesta: un rifiuto non si ripete a ogni brano
     private boolean riempie = true;
     private boolean scalda = false, stringe = false;
     private final LinkedHashMap<String, Fatto> fatti = new LinkedHashMap<>(16, 0.75f, true);
@@ -445,7 +446,7 @@ final class MotoreNeurale implements MotoreVoce {
                     aperta = u.apri(hz);
                     synchronized (porta) {
                         if (v != vita) return;
-                        if (aperta) { uscita = u; scritti = 0; suonaA = 1f; }
+                        if (aperta) { uscita = u; scritti = 0; suonaA = chiesta = 1f; }
                         else { u.chiudi(); guastaTutti("uscita audio"); continue; }
                     }
                 }
@@ -523,9 +524,9 @@ final class MotoreNeurale implements MotoreVoce {
                 if (p.pcm == null) return colma(u, hz);
                 int n = p.pcm.length, zeri = (int) ((long) p.pausaMs * hz / 1000);
                 if (b.fatti == n + zeri) { b.k++; b.fatti = 0; continue; }
-                if (!b.cominciato && b.velocita != suonaA) { // cambia solo dopo una ferma(): qui è vuota
-                    suonaA = b.velocita;
-                    u.velocita(suonaA);
+                if (!b.cominciato && b.velocita != chiesta) { // cambia solo dopo una ferma(): qui è vuota
+                    chiesta = b.velocita;
+                    suonaA = u.velocita(chiesta);
                 }
                 int preso = b.fatti < n ? u.scrivi(p.pcm, b.fatti, n - b.fatti)
                     : u.scrivi(ZERI, 0, Math.min(ZERI.length, n + zeri - b.fatti));

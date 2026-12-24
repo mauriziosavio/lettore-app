@@ -12,8 +12,10 @@ interface Uscita {
     /** Mette in coda fino a n campioni e dice quanti ne ha presi (0 = piena, meno di 0 = guasta). */
     int scrivi(short[] pcm, int da, int n);
 
-    /** Quanto in fretta suonare, senza cambiare il tono. Da chiamare a pancia vuota. */
-    void velocita(float r);
+    /** Quanto in fretta suonare, senza cambiare il tono. Da chiamare a pancia vuota.
+     *  Risponde la velocità che vale davvero: se Android rifiuta resta quella di prima, e
+     *  i tempi degli avvisi vanno contati su quella. */
+    float velocita(float r);
 
     /** Campioni usciti davvero dall'ultimo {@link #taglia}. */
     long usciti();

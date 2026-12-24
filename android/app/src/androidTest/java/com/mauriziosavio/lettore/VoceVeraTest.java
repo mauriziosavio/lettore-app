@@ -88,7 +88,7 @@ public class VoceVeraTest {
         final java.io.ByteArrayOutputStream audio = new java.io.ByteArrayOutputStream();
         @Override public boolean apri(int hz) { return vera.apri(hz); }
         @Override public int soglia() { return vera.soglia(); }
-        @Override public void velocita(float r) { vera.velocita(r); }
+        @Override public float velocita(float r) { return vera.velocita(r); }
         @Override public long usciti() { return vera.usciti(); }
         @Override public void taglia() { vera.taglia(); }
         @Override public void chiudi() { vera.chiudi(); }
@@ -205,6 +205,9 @@ public class VoceVeraTest {
         installa();
         boolean svelta = PonteLettore.di(c).collauda();
         Log.i(T, "collaudo: svelta=" + svelta + " " + PonteLettore.di(c).dettagli());
+        /* i passi appena scelti valgono per i motori già montati, non dal prossimo avvio */
+        int scelti = c.getSharedPreferences("voce_lettore", Context.MODE_PRIVATE).getInt("passi", -1);
+        assertTrue(PonteLettore.di(c).dettagli(), PonteLettore.di(c).dettagli().contains(", passi " + scelti + ","));
         assertFalse(PonteLettore.di(c).bloccata());
         SintesiSherpa libro = new SintesiSherpa(PonteLettore.di(c));
         try {

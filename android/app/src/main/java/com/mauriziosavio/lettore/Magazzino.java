@@ -76,10 +76,25 @@ final class Magazzino {
     Rete rete = url -> (HttpURLConnection) url.openConnection();
     Scrittura scrittura = FileOutputStream::new;
 
+    /** L'annullamento di UNO scaricamento. Se fosse un campo del magazzino, un «annulla»
+     *  arrivato a scaricamento appena finito resterebbe lì e ucciderebbe quello dopo. */
+    static final class Annullo {
+        private volatile boolean chiesto;
+        private volatile HttpURLConnection linea;
+
+        boolean chiesto() { return chiesto; }
+        /** Solo il segno: non aspetta nessuno, si può fare sotto un lucchetto. */
+        void segna() { chiesto = true; }
+        /** Chiude la linea: può aspettare chi sta leggendo. */
+        void stacca() {
+            final HttpURLConnection l = linea;
+            if (l != null) try { l.disconnect(); } catch (Throwable ignored) { }
+        }
+    }
+
     private final File radice;
     private final Pacchetto pacchetto;
-    private volatile boolean annullato = false;
-    private volatile HttpURLConnection linea;
+    private volatile Annullo corrente = new Annullo(); // per chi non ne porta uno suo
 
     Magazzino(File radice, Pacchetto p) { this.radice = radice; pacchetto = p; }
 
@@ -156,10 +171,14 @@ final class Magazzino {
     /** Quanto c'è già di uno scaricamento interrotto. */
     long scaricati() { return parte().length(); }
 
+    /** Quanto di quello si riprenderà davvero: senza un'identità forte del file il prossimo
+     *  tentativo ricomincia da capo, e promettere «Riprendi» sarebbe falso. */
+    long riprendibili() { return leggiRipresa() == null ? 0 : scaricati(); }
+
     void annulla() {
-        annullato = true;
-        final HttpURLConnection l = linea;
-        if (l != null) try { l.disconnect(); } catch (Throwable ignored) { }
+        Annullo a = corrente;
+        a.segna();
+        a.stacca();
     }
 
     void scarica(long spazioLibero, Avanzamento a) throws Guasto, InterruptedException {
@@ -168,8 +187,13 @@ final class Magazzino {
 
     /** Fino in fondo: scarica, controlla, attiva. Mai due insieme sullo stesso Magazzino. */
     void scarica(LongSupplier spazioLibero, Avanzamento a) throws Guasto, InterruptedException {
-        try { tutto(spazioLibero, a); }
-        finally { annullato = false; } // vale anche un annulla arrivato prima
+        try { scarica(spazioLibero, a, corrente); } // vale anche un annulla arrivato prima
+        finally { corrente = new Annullo(); }
+    }
+
+    /** Con l'annullamento di chi chiama, che vale solo per questo scaricamento. */
+    void scarica(LongSupplier spazioLibero, Avanzamento a, Annullo suo) throws Guasto, InterruptedException {
+        tutto(spazioLibero, a, suo);
     }
 
     private File nuova() { return new File(radice, pacchetto.nome + ".nuova"); }
@@ -177,9 +201,13 @@ final class Magazzino {
     private void daCapo() { butta(ripresa()); butta(parte()); }
     private long massimo() { return pacchetto.peso + pacchetto.peso / 10; }
 
-    private void tutto(LongSupplier spazioLibero, Avanzamento a) throws Guasto, InterruptedException {
+    private static void seAnnullato(Annullo suo) throws Guasto {
+        if (suo.chiesto()) throw new Guasto("annullato", "");
+    }
+
+    private void tutto(LongSupplier spazioLibero, Avanzamento a, Annullo suo) throws Guasto, InterruptedException {
         butta(nuova()); // se Android ha interrotto l'apertura, prima di misurare lo spazio
-        if (verificato(false)) { a.preparo(); return; }
+        if (verificato(false)) { a.preparo(); seAnnullato(suo); return; }
         if (!radice.isDirectory() && !radice.mkdirs()) throw new Guasto("spazio", "cartella");
         if (scaricati() > 0 && leggiRipresa() == null) daCapo();
         long serve = Math.max(0, pacchetto.peso - scaricati()) + pacchetto.aperto() + MARGINE;
@@ -190,24 +218,25 @@ final class Magazzino {
         for (int k = 1; ; k++) {
             long prima = scaricati();
             try {
-                tira(a, inizio);
+                tira(a, inizio, suo);
                 break;
             } catch (IOException e) {
-                if (annullato) throw new Guasto("annullato", "");
+                seAnnullato(suo);
                 if (pieno(e)) throw new Guasto("spazio", String.valueOf(e));
                 if (scaricati() > prima) vuote = 0;
                 /* Anche se si alternano una mezza risposta e una ripresa rifiutata. */
-                if (k >= TENTATIVI || vuote >= RIPROVE.length || resta(inizio) <= RIPROVE[vuote])
+                if (k >= TENTATIVI || vuote >= RIPROVE.length || resta(inizio, suo) <= RIPROVE[vuote])
                     throw new Guasto("rete", String.valueOf(e));
                 attesa.dormi(RIPROVE[vuote++]);
             }
         }
         a.preparo();
-        installa();
+        seAnnullato(suo); // l'ultimo istante utile: da qui in poi non si accetta più
+        installa(suo);
     }
 
-    private long resta(long inizio) throws Guasto {
-        if (annullato) throw new Guasto("annullato", "");
+    private long resta(long inizio, Annullo suo) throws Guasto {
+        seAnnullato(suo);
         long ms = TEMPO_MS - (ora.getAsLong() - inizio);
         if (ms <= 0) throw new Guasto("rete", "tempo esaurito");
         return ms;
@@ -257,8 +286,8 @@ final class Magazzino {
     }
 
     /** Un tentativo dalla posizione raggiunta. */
-    private void tira(Avanzamento a, long inizio) throws IOException, Guasto {
-        int attesaMs = (int) Math.min(attesaRete, resta(inizio));
+    private void tira(Avanzamento a, long inizio, Annullo suo) throws IOException, Guasto {
+        int attesaMs = (int) Math.min(attesaRete, resta(inizio, suo));
         File parte = parte();
         Ripresa r = leggiRipresa();
         long da = r == null ? 0 : parte.length();
@@ -266,9 +295,9 @@ final class Magazzino {
         URL url = new URL(pacchetto.url);
         if (soloSicuro && !"https".equals(url.getProtocol())) throw new Guasto("scaricamento", "non sicuro");
         HttpURLConnection c = rete.apri(url);
-        linea = c;
+        suo.linea = c;
         try {
-            resta(inizio); // anche un annulla fra apertura e registrazione della linea
+            resta(inizio, suo); // anche un annulla fra apertura e registrazione della linea
             c.setConnectTimeout(attesaMs);
             c.setReadTimeout(attesaMs);
             c.setRequestProperty("Accept-Encoding", "identity");
@@ -277,7 +306,7 @@ final class Magazzino {
                 c.setRequestProperty("If-Range", r.etag);
             }
             int esito = c.getResponseCode();
-            resta(inizio);
+            resta(inizio, suo);
             if (soloSicuro && !"https".equals(c.getURL().getProtocol())) throw new Guasto("scaricamento", "non sicuro");
             if (esito >= 500 || esito == 408 || esito == 429) throw new IOException("server " + esito);
             String etag = c.getHeaderField("ETag");
@@ -301,9 +330,9 @@ final class Magazzino {
                 long attesi = totale < 0 ? pacchetto.peso : totale;
                 a.passo(fatti, attesi);
                 while (true) {
-                    resta(inizio);
+                    resta(inizio, suo);
                     int n = in.read(b, 0, (int) Math.min(b.length, limite - fatti + 1));
-                    resta(inizio);
+                    resta(inizio, suo);
                     if (n < 0) break;
                     if (n > limite - fatti) {
                         daCapo();
@@ -318,7 +347,7 @@ final class Magazzino {
                 if (totale < 0 || !forte(etag)) salvaRipresa("", fatti);
             }
         } finally {
-            linea = null;
+            suo.linea = null;
             try { c.disconnect(); } catch (Throwable ignored) { }
         }
     }
@@ -330,7 +359,9 @@ final class Magazzino {
 
     /** Apre il pacchetto in una cartella provvisoria, controlla ogni file, e solo alla fine le
      *  dà il nome buono: o la voce c'è tutta, o non c'è. */
-    void installa() throws Guasto {
+    void installa() throws Guasto { installa(new Annullo()); }
+
+    private void installa(Annullo suo) throws Guasto {
         File nuova = nuova(), parte = parte();
         butta(nuova);
         try {
@@ -345,7 +376,7 @@ final class Magazzino {
                     long peso = 0;
                     try (FileOutputStream out = scrittura.crea(new File(nuova, e.getName()))) {
                         for (int n; (n = z.read(b)) > 0; ) {
-                            if (annullato) throw new Guasto("annullato", "");
+                            seAnnullato(suo);
                             peso += n;
                             if (peso > v.peso) throw new Guasto("scaricamento", "troppo grande: " + e.getName());
                             sha.update(b, 0, n);

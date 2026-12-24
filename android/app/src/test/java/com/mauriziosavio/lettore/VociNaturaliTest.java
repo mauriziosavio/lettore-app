@@ -271,6 +271,28 @@ public class VociNaturaliTest {
         assertEquals(1, kit.scarichi);
     }
 
+    /** Chi sceglie a mano usa lo stesso lucchetto: non può infilarsi tra il «è libera?» e il salvataggio. */
+    @Test public void traIlControlloEIlSalvataggioNonSiInfilaNessuno() throws Exception {
+        Object porta = new Object();
+        String[] scelta = {""};
+        Thread aMano = new Thread(() -> { synchronized (porta) { scelta[0] = "a-mano"; } });
+        VociNaturali.Scelta s = new VociNaturali.Scelta() {
+            @Override public Object lucchettoScelta() { return porta; }
+            @Override public String scelta() {
+                String vista = scelta[0];
+                if (aMano.getState() == Thread.State.NEW) {
+                    aMano.start();
+                    while (aMano.getState() != Thread.State.BLOCKED && aMano.getState() != Thread.State.TERMINATED) Thread.yield();
+                }
+                return vista;
+            }
+            @Override public void scegli(String n) { scelta[0] = n; }
+        };
+        s.scegliSeLibera(S02);
+        aMano.join(5000);
+        assertEquals("a-mano", scelta[0]);
+    }
+
     @Test public void unaDomandaSenzaRispostaHaUnLimite() {
         v.rispostaMax = 30;
         VociNaturali lento = new VociNaturali(new ServizioVoci() {

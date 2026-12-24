@@ -2,11 +2,11 @@ package com.mauriziosavio.lettore;
 
 import java.io.File;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.function.IntPredicate;
 import java.util.function.LongSupplier;
 
 /**
@@ -38,28 +38,84 @@ interface Sintesi {
         File cartella() throws Exception;
         int fili();
         void entro();
+        /** La prima frase di questa apertura è uscita. */
+        default void parlato() { }
         void uscito(boolean parlato);
     }
 
-    /** Sul disco si conta anche l'apertura in corso, in memoria solo quelle
-     *  interrotte nei processi precedenti. Altrimenti al secondo tentativo
-     *  finiremmo per bloccare noi stessi mentre il modello è sano. */
+    /**
+     * Il segno lasciato sul disco finché il modello è aperto, per accorgersi che la libreria
+     * nativa chiude l'app. Al processo dopo bisogna capire se quella morte era colpa sua: uno
+     * swipe tra le app, un aggiornamento, la memoria finita o un riavvio non lo sono, e due di
+     * quelli bastavano a escludere una voce sana. Da Android 11 lo racconta il sistema, e
+     * contano solo i crash nativi; prima non lo racconta nessuno, e il segno si toglie appena
+     * esce la prima frase, così conta solo chi muore aprendo o alla prima.
+     *
+     * Sul disco il conteggio comprende già l'apertura in corso (se muore non c'è un dopo per
+     * scriverla); in memoria stanno solo quelle dei processi precedenti, altrimenti al
+     * secondo tentativo ci bloccheremmo da soli mentre il modello è sano.
+     */
     final class Crash {
-        private final IntPredicate salva;
+        /* gli stessi numeri di ApplicationExitInfo e dei segnali di Linux */
+        static final int SEGNALE = 2, CRASH_NATIVO = 5;
+        static final int SIGABRT = 6, SIGBUS = 7, SIGSEGV = 11;
+
+        /** Una morte del nostro processo come la racconta Android. */
+        static final class Morte {
+            final long quando;           // ms dal 1970, come System.currentTimeMillis()
+            final int motivo, stato;     // per un segnale, lo stato è il suo numero
+            Morte(long quando, int motivo, int stato) { this.quando = quando; this.motivo = motivo; this.stato = stato; }
+
+            boolean nativa() {
+                return motivo == CRASH_NATIVO
+                    || motivo == SEGNALE && (stato == SIGSEGV || stato == SIGABRT || stato == SIGBUS);
+            }
+        }
+
+        interface Registro {
+            /** Conteggio e ora del segno (0 = nessun segno) insieme, subito sul disco. */
+            boolean salva(int aperture, long segno);
+        }
+
+        private final Registro registro;
+        private final LongSupplier data;
+        private final boolean raccontate;
         private volatile int precedenti;
 
-        Crash(int precedenti, IntPredicate salva) { this.precedenti = precedenti; this.salva = salva; }
+        /** All'avvio del processo, con quello che c'è sul disco. morti = null sotto Android 11:
+         *  un segno rimasto lì vuol dire morto aprendo o alla prima frase, e conta. */
+        Crash(int aperture, long segno, List<Morte> morti, Registro registro, LongSupplier data) {
+            this.registro = registro;
+            this.data = data;
+            raccontate = morti != null;
+            if (segno > 0 && raccontate) {
+                /* La prima morte dopo il segno è quella del processo che l'ha lasciato. */
+                Morte sua = null;
+                for (Morte m : morti)
+                    if (m.quando >= segno && (sua == null || m.quando < sua.quando)) sua = m;
+                if (sua == null || !sua.nativa()) aperture = Math.max(0, aperture - 1);
+            }
+            precedenti = aperture;
+            if (segno > 0) registro.salva(aperture, 0); // giudicata una volta sola
+        }
+
         boolean bloccata() { return precedenti >= 2; }
         boolean verifica() { return precedenti > 0; }
 
         void entro() {
-            if (bloccata() || !salva.test(precedenti + 1))
+            if (bloccata() || !registro.salva(precedenti + 1, data.getAsLong()))
                 throw new IllegalStateException("apertura non sicura");
+        }
+
+        void parlato() {
+            if (raccontate) return; // il segno resta: se muore più tardi si saprà perché
+            precedenti = 0;
+            registro.salva(0, 0);
         }
 
         void uscito(boolean parlato) {
             if (parlato) precedenti = 0;
-            salva.test(precedenti);
+            registro.salva(precedenti, 0);
         }
     }
 
@@ -148,7 +204,10 @@ interface Sintesi {
 
         private float[] genera(String testo, int voce, int passi) throws Exception {
             float[] x = modello.genera(testo, voce, passi);
-            if (x != null && x.length > 0) parlato = true;
+            if (x != null && x.length > 0 && !parlato) {
+                parlato = true;
+                casa.parlato();
+            }
             return x;
         }
 
@@ -165,13 +224,20 @@ interface Sintesi {
             }
         }
 
+        /** Togliere i file. La quarantena esclude la voce, non la pulizia: se il nativo è
+         *  tornato il lucchetto è libero e cancellare è sicuro; se è ancora dentro, si
+         *  rinuncia appena scade il suo limite. */
         void elimina(Runnable elimina) throws Exception {
-            esegui(() -> {
+            while (!porta.tryLock(1, TimeUnit.SECONDS)) controlla();
+            try {
+                synchronized (this) { inizio = ora.getAsLong(); dentro = true; }
                 utenti.clear();
                 chiudi();
                 elimina.run();
-                return null;
-            });
+            } finally {
+                synchronized (this) { bloccata(); dentro = false; }
+                porta.unlock();
+            }
         }
     }
 

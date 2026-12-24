@@ -2,6 +2,7 @@ package com.mauriziosavio.lettore;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 
 /** Quale voce usare e come chiamarla: regole senza Android, sulle caratteristiche
  *  dichiarate dal motore. */
@@ -72,9 +73,20 @@ final class Voci {
     /** La riserva quando la voce in uso non parla: la migliore CLASSICA sul dispositivo,
      *  diversa da quella (null = nessuna). */
     static Voce ripiego(List<Voce> tutte, String esclusa) {
+        return ripiego(tutte, esclusa, v -> true);
+    }
+
+    /** La prima che il motore accetta, provandole dalla migliore: che sia in elenco non vuol
+     *  dire che si lasci impostare, e fermarsi al primo rifiuto lasciava la voce generativa
+     *  appena ceduta. null = finite. */
+    static Voce ripiego(List<Voce> tutte, String esclusa, Predicate<Voce> accetta) {
         List<Voce> altre = new ArrayList<>();
         for (Voce v : tutte) if (!v.generativa && !v.nome.equals(esclusa)) altre.add(v);
-        return predefinita(altre, null);
+        while (true) {
+            Voce v = predefinita(altre, null);
+            if (v == null || accetta.test(v)) return v;
+            altre.remove(v);
+        }
     }
 
     /** Una riga dell'elenco che vede l'utente. */

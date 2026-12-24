@@ -106,15 +106,24 @@ final class PonteVoci implements VociNaturali.Casa {
 
     @Override
     public List<Voci.Voce> motore() {
+        List<Voci.Voce> l = risposta();
+        return l != null ? l : new ArrayList<>();
+    }
+
+    /** Come {@link #motore}, ma distingue: null = il motore non ha risposto, che non è la
+     *  stessa cosa di un elenco vuoto. */
+    List<Voci.Voce> risposta() {
         CountDownLatch pronto = new CountDownLatch(1);
+        int[] esito = {TextToSpeech.ERROR};
         TextToSpeech t = null;
         try {
-            t = new TextToSpeech(contesto, st -> pronto.countDown());
-            if (!pronto.await(10, TimeUnit.SECONDS)) return new ArrayList<>();
+            t = new TextToSpeech(contesto, st -> { esito[0] = st; pronto.countDown(); });
+            if (!pronto.await(10, TimeUnit.SECONDS)) return null;
             motorePredefinito = String.valueOf(t.getDefaultEngine());
-            return MotoreSistema.elenco(t); // se il motore non si è legato è vuoto
+            if (esito[0] != TextToSpeech.SUCCESS || t.getVoices() == null) return null;
+            return MotoreSistema.elenco(t);
         } catch (Throwable e) {
-            return new ArrayList<>();
+            return null;
         } finally {
             if (t != null) try { t.shutdown(); } catch (Throwable ignored) { }
         }

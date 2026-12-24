@@ -6,6 +6,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -21,17 +22,29 @@ public class SintesiTest extends BancoNeurale {
         return modello;
     }, oraMs::get);
     private int disco, scritture;
+    private long segno, data = 1000;     // l'orologio del muro, finto
+    private boolean vecchio;             // sotto Android 11 nessuno racconta le morti
 
+    /** Come è andata se il processo morisse adesso, di crash nativo: non tocca il disco. */
     private Sintesi.Crash riavvio() {
-        return new Sintesi.Crash(disco, n -> { disco = n; scritture++; return true; });
+        return new Sintesi.Crash(disco, segno, vecchio ? null : List.of(morte(Sintesi.Crash.CRASH_NATIVO, 11)),
+            (n, q) -> true, () -> data);
+    }
+
+    private Sintesi.Crash.Morte morte(int motivo, int stato) { return new Sintesi.Crash.Morte(segno + 1, motivo, stato); }
+
+    /** Il processo dopo: giudica il segno e lo scrive. */
+    private Sintesi.Crash processo(List<Sintesi.Crash.Morte> morti) {
+        return new Sintesi.Crash(disco, segno, morti, (n, q) -> { disco = n; segno = q; scritture++; return true; }, () -> data);
     }
 
     private Sintesi.Condivisa utente() {
-        Sintesi.Crash registro = riavvio();
+        Sintesi.Crash registro = processo(vecchio ? null : List.of());
         return new Sintesi.Condivisa(memoria, new Sintesi.Casa() {
             @Override public File cartella() { return new File("."); }
             @Override public int fili() { return 2; }
             @Override public void entro() { registro.entro(); }
+            @Override public void parlato() { registro.parlato(); }
             @Override public void uscito(boolean ok) { registro.uscito(ok); }
         });
     }
@@ -141,5 +154,77 @@ public class SintesiTest extends BancoNeurale {
         avanti.countDown();
         finche("rilasciata", () -> !modello.inMemoria);
         assertTrue(memoria.bloccata());
+    }
+
+    @Test public void tornatoIlNativoBloccato_iFileSiPossonoTogliere() throws Exception {
+        CountDownLatch avanti = new CountDownLatch(1);
+        modello.blocchi.put(FRASE, avanti);
+        motore = nuovo(utente());
+        motore.prepara();
+        motore.parla(FRASE, "a", true);
+        finche("in JNI", () -> modello.chiesti.contains(FRASE));
+        oraMs.set(Sintesi.Memoria.LIMITE_MS + 1);
+        boolean[] tolta = {false};
+        assertThrows("finché è dentro non si tocca niente", IllegalStateException.class,
+            () -> memoria.elimina(() -> tolta[0] = true));
+        assertFalse(tolta[0]);
+        avanti.countDown();
+        finche("rilasciata", () -> !modello.inMemoria);
+        memoria.elimina(() -> tolta[0] = true);
+        assertTrue(tolta[0]);
+        assertTrue("la voce resta esclusa fino al riavvio", memoria.bloccata());
+    }
+
+    /** Uno swipe tra le app, un aggiornamento, la memoria finita o un riavvio non sono colpa
+     *  della voce: prima bastavano due per escluderla per sempre. */
+    @Test public void daAndroid11_contanoSoloICrashNativi() {
+        int[][] innocue = {{1, 0}, {3, 0}, {4, 0}, {6, 0}, {10, 0}, {11, 0}, {13, 0}, {16, 0}, {2, 9}, {2, 15}};
+        for (int[] m : innocue) {
+            disco = 2; // uno vero in precedenza, più l'apertura in corso
+            segno = 500;
+            Sintesi.Crash c = processo(List.of(morte(m[0], m[1])));
+            assertEquals("motivo " + m[0] + " stato " + m[1], 1, disco);
+            assertEquals(0, segno);
+            assertFalse(c.bloccata());
+            assertTrue("quello vero resta", c.verifica());
+        }
+        for (int[] m : new int[][]{{5, 11}, {2, 11}, {2, 6}, {2, 7}}) {
+            disco = 2;
+            segno = 500;
+            assertTrue("motivo " + m[0] + " stato " + m[1], processo(List.of(morte(m[0], m[1]))).bloccata());
+            assertEquals(2, disco);
+            assertEquals("giudicata una volta sola", 0, segno);
+            assertTrue(processo(List.of()).bloccata());
+        }
+    }
+
+    @Test public void laMorteDaGiudicareELaPrimaDopoIlSegno() {
+        disco = 1;
+        segno = 500;
+        processo(List.of(new Sintesi.Crash.Morte(400, 5, 11)));      // di un processo di prima
+        assertEquals("un crash vecchio non c'entra, e senza notizie non si accusa", 0, disco);
+        disco = 1;
+        segno = 500;
+        processo(List.of(new Sintesi.Crash.Morte(900, 5, 11), new Sintesi.Crash.Morte(600, 10, 0)));
+        assertEquals("chi aveva il segno è stato chiuso dall'utente", 0, disco);
+        disco = 1;
+        segno = 0;                        // conteggio lasciato da una versione senza l'ora
+        processo(List.of());
+        assertEquals(1, disco);
+    }
+
+    @Test public void sottoAndroid11_contaSoloChiMuoreAprendoOAllaPrimaFrase() throws Exception {
+        vecchio = true;
+        disco = 1;
+        Sintesi s = utente();
+        s.carica();
+        assertTrue("morire aprendo conta", riavvio().bloccata());
+        s.genera(FRASE, 4, 5);
+        assertFalse("uscita la prima frase, chiudere l'app non è un crash", riavvio().bloccata());
+        assertFalse(riavvio().verifica());
+        assertEquals(0, segno);
+        s.genera(FRASE, 4, 5);
+        s.libera();
+        assertEquals(0, disco);
     }
 }

@@ -366,6 +366,22 @@ public class MotoreNeuraleTest extends BancoNeurale {
         assertEquals((210 + 115) / 2.0, tempi.get("fine:corta") - tempi.get("inizio:corta"), 1);
     }
 
+    @Test public void velocitaRifiutataDallUscita_gliAvvisiContanoQuellaCheSiSente() {
+        ora = () -> 10_000;
+        velocitaRifiutata = true;
+        pronto();
+        motore.velocita(2f);
+        motore.parla("No.", "corta", true);
+        finche("in pancia", () -> uscita() != null && uscita().scritti >= HZ);
+        uscita().suona(HZ / 2);
+        finche("fine", () -> ha("fine:corta"));
+        assertEquals(210 + 115, tempi.get("fine:corta") - tempi.get("inizio:corta"), 1);
+        motore.parla("Sì.", "altra", false);
+        finche("anche questa", () -> modello.chiesti.size() == 2);
+        ascoltaFino("fine:altra");
+        assertEquals("un rifiuto non si ripete a ogni brano", 1, uscita().richieste);
+    }
+
     @Test public void cambioBluetooth_unaTestinaAvantiNonBruciaISegni() {
         Uscita.Orologio o = new Uscita.Orologio();
         assertEquals(800, o.leggi(2000, 800, 1, 1, HZ));
@@ -379,18 +395,34 @@ public class MotoreNeuraleTest extends BancoNeurale {
         assertEquals(300, new Uscita.Orologio().leggi(300, -1, 0, 0, HZ));
     }
 
-    @Test public void andaturaMisuraIlPcmCheEsceEUsaIlCollaudoSubito() {
+    @Test public void andaturaMisuraIlPcmCheEsceEUsaIlCollaudoSubito() throws Exception {
         long[] misurati = {0};
         andatura = new Andatura(Andatura.PASSI) {
             @Override synchronized void misura(long ms, long audio) { misurati[0] = audio; }
         };
         motore = nuovo();
-        andatura.collaudo(0.7f);
+        assertEquals(Andatura.PASSI, andatura.passi());
+        andatura.collauda(fili -> 0.7f, 8); // a motore già montato
         motore.prepara();
         motore.velocita(2f);
         motore.parla(A, "a", true);
         finche("scritto", () -> uscita() != null && uscita().scritti >= HZ);
         assertEquals(Andatura.PASSI_MINIMI, (int) modello.passi.get(0));
         assertEquals((A.length() * 70 + 115) / 2.0, misurati[0], 5);
+    }
+
+    @Test public void collaudo_quattroFiliSoloSeGuadagnanoEIPassiValgonoSubito() throws Exception {
+        Andatura.Collaudo c = andatura.collauda(fili -> fili == 2 ? 1f : 0.5f, 8);
+        assertEquals(4, c.fili);
+        assertEquals(Andatura.PASSI, c.passi);
+        assertTrue(c.svelta);
+        c = andatura.collauda(fili -> fili == 2 ? 1.2f : 1.1f, 8);
+        assertEquals(2, c.fili);
+        assertEquals(Andatura.PASSI_MINIMI, andatura.passi());
+        assertFalse(c.svelta);
+        List<Integer> provati = new ArrayList<>();
+        andatura.collauda(fili -> { provati.add(fili); return 0.3f; }, 4);
+        assertEquals(List.of(2), provati);
+        assertEquals(Andatura.PASSI, andatura.passi());
     }
 }

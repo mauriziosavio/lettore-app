@@ -65,6 +65,20 @@ public class VociTest {
             Voci.elenco(Arrays.asList(KDA_RETE, ITC, STAR02_MANCA, ITB, INGLESE, STAR05), "", false).size());
     }
 
+    @Test public void ripiego_siProvanoTutteLeClassicheFinoAQuellaAccettata() {
+        List<Voci.Voce> tutte = Arrays.asList(STAR05, ITB, ITC);
+        Voci.Voce prima = Voci.ripiego(tutte, null);
+        List<String> provate = new java.util.ArrayList<>();
+        Voci.Voce seconda = Voci.ripiego(tutte, null, v -> { provate.add(v.nome); return v != prima; });
+        assertEquals(2, provate.size());
+        assertEquals(prima.nome, provate.get(0));
+        org.junit.Assert.assertNotEquals(prima.nome, seconda.nome);
+        org.junit.Assert.assertFalse(seconda.generativa);
+        provate.clear();
+        org.junit.Assert.assertNull("finite: lo si dice", Voci.ripiego(tutte, null, v -> { provate.add(v.nome); return false; }));
+        assertEquals("una volta ciascuna, e mai la generativa", 2, provate.size());
+    }
+
     @Test public void leOttoVociDiGoogle() {
         String[][] attese = {{"02", "Donna, tono medio"}, {"04", "Uomo, tono medio-alto"}, {"05", "Uomo, tono basso"},
             {"08", "Donna, tono basso"}, {"11", "Uomo, voce giovane"}, {"12", "Donna, tono medio-alto"},

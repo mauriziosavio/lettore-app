@@ -21,6 +21,7 @@ import java.net.SocketException;
 import java.net.URL;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -357,7 +358,14 @@ public class MagazzinoTest {
         boolean adatto = true, naturale = false, svelta = true;
         Runnable duranteLaDomanda = () -> { };
         boolean fermata, sottoLucchetto;
-        @Override public void ferma() { fermata = true; }
+        boolean fermaFallisce;
+        @Override public void ferma() {
+            if (fermaFallisce) throw new IllegalStateException("voce ancora in uso");
+            fermata = true;
+        }
+        java.util.function.LongSupplier spazio = () -> Long.MAX_VALUE;
+        CountDownLatch nativo;           // il collaudo resta dentro finché non si conta
+        volatile boolean incantata;      // quello che direbbe la Memoria dopo il suo limite
         @Override public void senzaModello(Runnable via) {
             assertTrue(fermata);
             assertTrue(magazzino.installato());
@@ -371,18 +379,35 @@ public class MagazzinoTest {
         final List<String> notizie = Collections.synchronizedList(new ArrayList<>());
         volatile VociNaturali.Riga ultima;
         @Override public boolean adatto() { return adatto; }
-        @Override public boolean bloccata() { return aperture >= 2; }
+        @Override public boolean bloccata() { return aperture >= 2 || incantata; }
         @Override public void sblocca() { aperture = 0; }
-        @Override public long spazioLibero() { return Long.MAX_VALUE; }
+        @Override public long spazioLibero() { return spazio.getAsLong(); }
         @Override public String scelta() { return scelta; }
         @Override public void scegli(String n) { scelta = n; }
         @Override public void riapplica() { riapplicate++; }
-        @Override public boolean naturaleInstallata() { duranteLaDomanda.run(); return naturale; }
-        @Override public boolean collauda() throws Exception { collaudi++; if (guasto != null) throw guasto; return svelta; }
+        boolean muto;                    // il motore di sistema non risponde in tempo
+        @Override public List<Voci.Voce> vociDelMotore() {
+            duranteLaDomanda.run();
+            if (muto) return null;
+            List<Voci.Voce> l = new ArrayList<>();
+            if (naturale) l.add(new Voci.Voce("it-it-x-star02-local", "it", 400, 200, false, false, Voci.MOTORE_GOOGLE));
+            return l;
+        }
+        final CountDownLatch finita = new CountDownLatch(1);
+        @Override public boolean collauda() throws Exception {
+            collaudi++;
+            if (nativo != null) {
+                incantata = true;
+                assertTrue(nativo.await(20, TimeUnit.SECONDS));
+            }
+            if (guasto != null) throw guasto;
+            return svelta;
+        }
         @Override public void notizia(VociNaturali.Riga r) {
             ultima = r;
             String n = r.stato + (r.motivo.isEmpty() ? "" : ":" + r.motivo);
             if (notizie.isEmpty() || !notizie.get(notizie.size() - 1).equals(n)) notizie.add(n);
+            if (!r.stato.equals(VociNaturali.INSCARICAMENTO)) finita.countDown();
         }
     }
 
@@ -588,5 +613,153 @@ public class MagazzinoTest {
         scarica();
         assertEquals(1, richieste.size());
         tuttoAPosto();
+    }
+
+    @Test public void collaudoAppeso_finisceGuastaEIlRestoTornaLibero() throws Exception {
+        Telefono t = new Telefono();
+        t.nativo = new CountDownLatch(1);
+        VoceLettore v = new VoceLettore(magazzino, t, r -> { Thread f = new Thread(r); f.setDaemon(true); f.start(); });
+        try {
+            assertTrue(v.scarica());
+            assertTrue("non resta in «preparo» per sempre", t.finita.await(10, TimeUnit.SECONDS));
+            assertEquals("no:guasta", t.ultima.stato + ":" + t.ultima.motivo);
+            assertEquals("no:guasta", v.adesso().stato + ":" + v.adesso().motivo);
+            assertFalse(v.installata());
+            assertFalse(v.annulla());
+            assertFalse(v.scarica());
+        } finally { t.nativo.countDown(); }
+        assertTrue("tornato il nativo si può togliere", v.elimina());
+    }
+
+    @Test public void collaudoFallito_laSceltaSalvataResta() {
+        Telefono t = new Telefono();
+        t.scelta = "lettore-it-6";
+        t.guasto = new Exception("prova muta");
+        new VoceLettore(magazzino, t, Runnable::run).scarica();
+        assertFalse(magazzino.installato());
+        assertEquals("lettore-it-6", t.scelta);
+    }
+
+    @Test public void cancellazioneFallita_laSceltaSalvataResta() {
+        Telefono t = new Telefono();
+        VoceLettore v = new VoceLettore(magazzino, t, Runnable::run);
+        v.scarica();
+        assertEquals("lettore-it-4", t.scelta);
+        t.fermaFallisce = true;
+        assertFalse(v.elimina());
+        assertEquals("lettore-it-4", t.scelta);
+    }
+
+    @Test public void annullaArrivatoAFineScaricamento_nonAvvelenaIlProssimo() {
+        Telefono t = new Telefono();
+        VoceLettore v = new VoceLettore(magazzino, t, Runnable::run);
+        boolean[] accettato = {false};
+        /* toString() viene chiamato tra la fine dello scaricamento e la sua chiusura:
+           è l'istante esatto della corsa, senza contare sulla velocità della macchina */
+        t.spazio = () -> { throw new IllegalStateException() {
+            @Override public String toString() { accettato[0] = v.annulla(); return "caduto"; }
+        }; };
+        v.scarica();
+        assertTrue(accettato[0]);
+        assertEquals("annulla ha detto sì: risulta annullato", "", t.ultima.motivo);
+        t.spazio = () -> Long.MAX_VALUE;
+        v.scarica();
+        assertEquals("pronta", t.ultima.stato);
+    }
+
+    @Test public void senzaETagForte_nonSiPrometteDiRiprendere() {
+        etag = "W/\"v1\"";
+        tagliaDopo = 100_000;
+        magazzino.attesa = ms -> { throw new InterruptedException(); };
+        Telefono t = new Telefono();
+        VoceLettore v = new VoceLettore(magazzino, t, Runnable::run);
+        v.scarica();
+        assertEquals("scaricabile", t.ultima.stato);
+        assertEquals(0, t.ultima.scaricati);
+        assertEquals(0, v.adesso().scaricati);
+    }
+
+    @Test public void motoreCheNonRisponde_nonVuolDireNessunaVoceNaturale() {
+        Telefono t = new Telefono();
+        t.muto = true;
+        VoceLettore v = new VoceLettore(magazzino, t, Runnable::run);
+        v.scarica();
+        assertEquals("pronta", t.ultima.stato);
+        assertFalse(t.ultima.scelta);
+        assertEquals("", t.scelta);
+    }
+
+    /** Il limite proprio del collaudo, per un blocco che la Memoria non vede. Il tempo è finto. */
+    @Test public void collaudoOltreIlLimite_siSmetteDiAspettare() throws Exception {
+        Telefono t = new Telefono();
+        CountDownLatch dentro = new CountDownLatch(1), esci = new CountDownLatch(1);
+        AtomicLong ora = new AtomicLong();
+        VoceLettore.Casa lenta = new Delega(t) {
+            @Override public boolean collauda() throws Exception {
+                dentro.countDown();
+                assertTrue(esci.await(20, TimeUnit.SECONDS));
+                return true;
+            }
+        };
+        VoceLettore v = new VoceLettore(magazzino, lenta, r -> { Thread f = new Thread(r); f.setDaemon(true); f.start(); });
+        v.ora = ora::get;
+        v.passo = 5;
+        try {
+            v.scarica();
+            assertTrue(dentro.await(10, TimeUnit.SECONDS));
+            assertEquals("preparo", v.adesso().motivo);
+            ora.set(VoceLettore.COLLAUDO_MS);
+            assertTrue(t.finita.await(10, TimeUnit.SECONDS));
+            assertEquals("no:guasta", t.ultima.stato + ":" + t.ultima.motivo);
+        } finally { esci.countDown(); }
+    }
+
+    /** Il telefono di prova, con un pezzo da cambiare. */
+    private static class Delega implements VoceLettore.Casa {
+        private final VoceLettore.Casa c;
+        Delega(VoceLettore.Casa c) { this.c = c; }
+        @Override public boolean adatto() { return c.adatto(); }
+        @Override public boolean bloccata() { return c.bloccata(); }
+        @Override public void sblocca() { c.sblocca(); }
+        @Override public long spazioLibero() { return c.spazioLibero(); }
+        @Override public void ferma() throws Exception { c.ferma(); }
+        @Override public void senzaModello(Runnable via) throws Exception { c.senzaModello(via); }
+        @Override public void riapplica() { c.riapplica(); }
+        @Override public List<Voci.Voce> vociDelMotore() { return c.vociDelMotore(); }
+        @Override public boolean collauda() throws Exception { return c.collauda(); }
+        @Override public void notizia(VociNaturali.Riga r) { c.notizia(r); }
+        @Override public String scelta() { return c.scelta(); }
+        @Override public void scegli(String n) { c.scegli(n); }
+    }
+
+    @Test public void annullaUnaVolta_eDuranteLaPreparazioneNonSiAccetta() {
+        Telefono t = new Telefono();
+        VoceLettore v = new VoceLettore(magazzino, t, Runnable::run);
+        List<Boolean> risposte = new ArrayList<>();
+        t.spazio = () -> { risposte.add(v.annulla()); risposte.add(v.annulla()); return Long.MAX_VALUE; };
+        assertTrue(v.scarica());
+        assertEquals("[true, false]", risposte.toString());
+        assertEquals("scaricabile", t.ultima.stato);
+        assertEquals("", t.ultima.motivo);
+        assertFalse(magazzino.installato());
+        risposte.clear();
+        t.spazio = () -> Long.MAX_VALUE;
+        t.duranteLaDomanda = () -> risposte.add(v.annulla()); // a «preparo» già annunciato
+        assertTrue(v.scarica());
+        assertEquals("[false]", risposte.toString());
+        assertEquals("pronta", t.ultima.stato);
+    }
+
+    @Test public void annullatoMentreSiComincia_laPreparazioneNonParte() throws Exception {
+        Magazzino.Annullo suo = new Magazzino.Annullo();
+        scarica();                       // già installata: resta solo il «preparo»
+        try {
+            magazzino.scarica(() -> Long.MAX_VALUE, new Magazzino.Avanzamento() {
+                @Override public void passo(long n, long totali) { }
+                @Override public void preparo() { suo.segna(); }
+            }, suo);
+            fail();
+        } catch (Magazzino.Guasto g) { assertEquals("annullato", g.motivo); }
+        scarica();
     }
 }

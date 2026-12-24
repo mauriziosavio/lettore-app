@@ -259,8 +259,8 @@ final class MotoreSistema implements MotoreVoce {
 
     private boolean scegliClassica(String esclusa) {
         try {
-            Voci.Voce altra = Voci.ripiego(elenco(tts), esclusa);
-            if (altra == null || !imposta(altra.nome)) return false;
+            Voci.Voce altra = Voci.ripiego(elenco(tts), esclusa, v -> imposta(v.nome));
+            if (altra == null) return false; // nessuna classica si lascia impostare
             ripiego = altra.nome; // vale anche se il motore viene ricreato
             return true;
         } catch (Throwable t) { return false; }

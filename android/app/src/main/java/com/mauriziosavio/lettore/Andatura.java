@@ -26,6 +26,32 @@ class Andatura {
 
     synchronized int passi() { return calore >= CALDO ? PASSI_MINIMI : passi; }
 
+    /** Una frase di prova con tanti fili: tempo di sintesi / durata dell'audio. */
+    interface Prova { float rapporto(int fili) throws Exception; }
+
+    /** Quello che il collaudo ha deciso, da ricordare per le prossime volte. */
+    static final class Collaudo {
+        final int fili, passi;
+        final float rapporto;
+        final boolean svelta;
+        Collaudo(int fili, int passi, float rapporto, boolean svelta) {
+            this.fili = fili; this.passi = passi; this.rapporto = rapporto; this.svelta = svelta;
+        }
+    }
+
+    /** Due fili o quattro? Dipende dal telefono: si prova. Quattro solo se guadagnano davvero,
+     *  perché scaldano di più. I passi scelti valgono da subito. */
+    Collaudo collauda(Prova prova, int processori) throws Exception {
+        int fili = 2;
+        float r = prova.rapporto(2);
+        if (processori >= 6) {
+            float q = prova.rapporto(4);
+            if (q < r * 0.8f) { r = q; fili = 4; }
+        }
+        int scelti = collaudo(r);
+        return new Collaudo(fili, scelti, r, r * scelti / PASSI < 0.85f);
+    }
+
     /** Il collaudo vale anche per il motore già in mano al servizio. */
     synchronized int collaudo(float rapporto) {
         passi = rapporto > FATICA ? PASSI_MINIMI : PASSI;
