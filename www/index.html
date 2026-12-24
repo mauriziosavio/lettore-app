@@ -2305,18 +2305,21 @@ function pdfCapoversi(pages,med,noto){
         }else{
           const passo=l.h<med*.9?g.passo*l.h/med:g.passo, dy=prev.y-l.y;
           const prientra=prev.x>g.sin+med*.4;
-          const forzato=prev.fz&&!prev.vr;
+          const forzato=prev.fz&&!prev.vr, manca=(prev.des||g.des)-prev.e;
           rompi=dy>passo*(g.netto?(chiusa?1.15:1.25):1.4)
             ||(rientra&&(prientra?chiusa&&!prev.cit&&!minusc:!(minusc&&!chiusa&&!prev.fz)))
             ||(prev.x>g.sin+(g.des-g.sin)*.35&&l.x<g.sin+med*.6)               // data o firma a destra
             ||(forzato&&(/[.!?…:;]["»”’')\]]*$/.test(cur.slice(-8))?!minusc:battuta||(prev.f!==l.f&&prev.text.length<60)))
+            /* testo giustificato: una riga che non arriva al margine è l'ultima del suo
+               capoverso. Dopo un punto basta poco; senza punto («Mia cara Vera,», una firma)
+               serve una riga davvero corta. Vale anche tra righe che sembrano versi. */
+            ||(g.giust&&!minusc&&(chiusa?manca>med*.5:!prev.vr&&prev.fz&&/^["«“]?[A-ZÀ-Ý]/.test(t)&&manca>(g.des-g.sin)*.4))
             ||(prev.vr&&rientra&&l.x-prev.x>med*.6&&chiusa)
             ||(prev.fz&&!minusc&&!/[A-Za-zÀ-ÿ]/.test(prev.text))               // riga di sole cifre (tabella, data)
             ||PDF_PUNTO.test(t)||(PDF_PUNTO.test(prev.text)&&prev.fz&&!minusc)||(prev.voce&&l.voce)
             ||(Math.abs(prev.h-l.h)>med*.12&&(chiusa||prev.fz));
           /* pdf.js butta via il trattino quando il file lo segna come "facoltativo"
              (U+00AD): in un testo giustificato la riga resta corta giusto del trattino */
-          const manca=(prev.des||g.des)-prev.e;
           if(!rompi&&g.giust&&minusc&&manca>prev.h*.2&&manca<prev.h*.42&&/[a-zà-ÿ]$/.test(cur.slice(-1))){
             const s=/[A-Za-zÀ-ÿ]+$/.exec(cur.slice(-60))[0].toLowerCase(), d=/^[a-zà-ÿ]+/.exec(t)[0];
             salda=!(noto(s)&&noto(d));
@@ -2535,6 +2538,9 @@ async function extractDocx(arrayBuffer){
     };
     const segnaposto=el=>acceso(figlio(figlio(el,"sdtPr"),"showingPlcHdr")); // "Fare clic qui per immettere testo"
     let capolettera="", sospeso=false;
+    /* quanto dev'essere più grande del testo una riga per sembrare un titolo: se è anche
+       centrata basta poco (RINGRAZIAMENTI in corpo 13 dentro un libro in corpo 11,5) */
+    const spicca=centro=>centro?1.08:1.15;
     function paragrafo(p,dest){
       const ppr=figlio(p,"pPr"), ps=figlio(ppr,"pStyle");
       const st=infoStile(ps?val(ps):predefinito), caselle=[], taglie=new Map();
@@ -2590,11 +2596,11 @@ async function extractDocx(arrayBuffer){
       if(tutto){
         const hstile=!st.somm&&tutto.length<=200&&(liv>=0&&liv<=8||(st.tit&&liv!==9));
         const elenco=!hstile&&(st.somm||(num?!idn||val(idn)!=="0":!!st.elenco));
-        const grande=sz>baseVera*1.15&&tutto.length<90;
+        const jc=figlio(ppr,"jc"), centro=!!jc&&val(jc)==="center", grande=sz>baseVera*spicca(centro)&&tutto.length<90;
         const pezzi=hstile||grande?righeTitolo(righe.filter(Boolean))
           /* due a capo di fila in un solo paragrafo = capoverso nuovo */
           :righe.join("\u0001").split(/\u0001{2,}/).map(t=>t.replace(/\u0001/g," ").trim()).filter(Boolean);
-        for(const text of pezzi)dest.push({text,sz,hstile,elenco,somm:st.somm,lungo:tutto.length});
+        for(const text of pezzi)dest.push({text,sz,hstile,elenco,somm:st.somm,lungo:tutto.length,centro});
       }
       for(const c of caselle)blocchi(c,dest);
     }
@@ -2640,7 +2646,7 @@ async function extractDocx(arrayBuffer){
     /* stile titolo usato per metà del testo = stile abusato: non dice niente */
     let veri=grezzi.filter(g=>g.hstile).length;
     if(grezzi.length>20&&veri>grezzi.length/2){for(const g of grezzi)g.hstile=false;veri=0;}
-    const grandi=grezzi.map(g=>!g.hstile&&!g.riga&&!g.somm&&g.sz>corpo*1.15&&g.lungo<90);
+    const grandi=grezzi.map(g=>!g.hstile&&!g.riga&&!g.somm&&g.sz>corpo*spicca(g.centro)&&g.lungo<90);
     const quanti=veri+grandi.filter(Boolean).length;
     const pars=grezzi.map((g,i)=>{
       const p={text:g.text,page:null};
@@ -3013,7 +3019,9 @@ function visitatore(opz){
     if(/^[A-ZÀ-Ú]$/.test(alt)&&!buf.trim()&&el.nextSibling&&/^[a-zà-ú'’]/.test(el.nextSibling.textContent)){metti(alt);return;}
     if(ctx.tit&&alt&&!/[_/\\]|\.\w{3,4}$/.test(alt)&&!ctx.altTit)ctx.altTit=alt;
     /* la descrizione si legge solo se è una frase vera e nessuna didascalia la dice già */
-    const frase=!ctx.tit&&!ctx.didascalia&&alt.split(" ").length>=5&&/^[«“"]?[A-Za-zÀ-ÿ]/.test(alt)
+    /* "Tavola: Capitolo 1 — La Prova" non è una frase: dentro un romanzo la voce la leggerebbe
+       in mezzo al racconto. Serve un periodo vero, chiuso dal suo punto */
+    const frase=!ctx.tit&&!ctx.didascalia&&alt.split(" ").length>=5&&/^[«“"]?[A-Za-zÀ-ÿ]/.test(alt)&&/[.!?…]["»”']?$/.test(alt)
       &&!/_|https?:|\.(?:jpe?g|png|gif|svg|webp)\b|automaticamente|automatically|copertina|\bcover\b|\blogo\b/i.test(alt);
     const p=[]; if(src)p.push({src}); if(frase)p.push({text:alt,page:null,head:false,alt:true});
     if(buf.trim())imgs.push(...p); else out.push(...p);
@@ -4852,7 +4860,8 @@ function componi(s,mappa){
     else if(",;:.!?…".includes(c)&&!(dopo&&/[\p{L}\p{N}\uE000-\uF8FF]/u.test(dopo)&&(c==="…"||c==="."))){
       while(b.length&&b[b.length-1]===" ")via();
       const v=b.length?b[b.length-1]:"";
-      if(c===","&&(!v||",;:.!?…".includes(v)))return;
+      if(c===","&&v==="."&&/(?:^|[^A-Za-zÀ-ÿ])[A-Z]$/.test(b.slice(-3,-1).join("")))via(); // «Dottor V., apprezzo»: resta la virgola, non il punto
+      else if(c===","&&(!v||",;:.!?…".includes(v)))return;
       if(v===","&&c!==",")via();
     }
     b.push(c); if(mappa){da.push(x);a.push(y);}
@@ -4887,6 +4896,7 @@ function voceDi(t,mappa){
   if(cifre)s=numeriPrima(s);
   if(/[.°\/]|ecc|etc|cfr|spa|srl|nd[rt]|dlgs/i.test(s))s=abbreviazioni(s);
   if(cifre||/[½¼¾=]|km|kg|m[²³q]/.test(s))s=numeri(s);
+  if(/\s\/\s/.test(s))s=s.replace(/([^\s\d])(\s+\/\s+)(?=[^\s\d])/g,(m,a,b)=>a+ph(", ",b)); // «B-02 / Echo»: la barra non si legge
   if(/[A-Z]\.\s?[A-Z]\./.test(s))s=s.replace(/(^|[^A-Za-zÀ-ÿ.])((?:[A-Z]\.){2,})(?=(\s+[A-Z][a-zà-ÿ])?)/g,(m,p,w,nome,off,str)=>{
     const n=w.replace(/\./g,""), fine=/^["»”')\]]*\s*$/.test(str.slice(off+m.length))?".":"";
     return PAROLE_SIGLA.has(n)?p+ph(n.toLowerCase()+fine,w):SIGLE.has(n)||!nome?p+ph(compita(n)+fine,w):m; // J.R.R. Tolkien: iniziali
