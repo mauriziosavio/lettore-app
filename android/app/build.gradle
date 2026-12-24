@@ -1,5 +1,10 @@
 apply plugin: 'com.android.application'
 
+/* Le voci di Google (ML Kit GenAI, in alfa) NON stanno nella versione pubblica: i termini vietano
+   l'uso in produzione dei servizi in anteprima. Con -PvociGoogle entrano sorgente, libreria e
+   manifesto: solo per una build di prova, mai sul sito né come release. */
+def vociGoogle = project.hasProperty('vociGoogle')
+
 android {
     namespace = "com.mauriziosavio.lettore"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -8,7 +13,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode = Integer.parseInt(System.getenv("VERSION_CODE") ?: "1")
-        versionName = "18.07.33"
+        versionName = "18.07.34"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -26,11 +31,27 @@ android {
             keyPassword = System.getenv("KEYSTORE_PASS") ?: ""
         }
     }
+    packaging {
+        /* la libreria della voce (26 MB) compressa: l'APK che si scarica cresce di 10 MB invece di 26 */
+        jniLibs { useLegacyPackaging = true }
+    }
+    if (vociGoogle) {
+        sourceSets {
+            main.java.srcDir 'src/vociGoogle/java'
+            debug.manifest.srcFile 'src/vociGoogle/AndroidManifest.xml'
+            release.manifest.srcFile 'src/vociGoogle/AndroidManifest.xml'
+        }
+    }
     buildTypes {
+        debug {
+            ndk { abiFilters 'arm64-v8a', 'x86_64' } // x86_64 per l'emulatore
+        }
         release {
+            ndk { abiFilters 'arm64-v8a' }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.release
+            /* -PsenzaFirma: solo per pesarlo nella filiera di prova, che la chiave non ce l'ha */
+            if (!project.hasProperty('senzaFirma')) signingConfig signingConfigs.release
         }
     }
 }
@@ -39,6 +60,36 @@ repositories {
     flatDir{
         dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
     }
+    /* sherpa-onnx non sta su Maven: si prende dalla release ufficiale su GitHub, e da lì solo lui */
+    exclusiveContent {
+        forRepository {
+            ivy {
+                url = 'https://github.com/k2-fsa/sherpa-onnx/releases/download'
+                patternLayout { artifact 'v[revision]/[module]-[revision].[ext]' }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeGroup 'k2fsa' }
+    }
+}
+
+/* L'AAR grezzo resta privato. Ad Android (anche ai transform e a lint) diamo
+   soltanto il file restituito DOPO la verifica. Non dipende dall'ordine dei task
+   né da preBuild, che per una singola variante potrebbe non passare affatto. */
+def sherpaSha = '0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087'
+def sorgenteSherpa = configurations.detachedConfiguration(
+    dependencies.create('k2fsa:sherpa-onnx-static-link-onnxruntime:2.0.4@aar'))
+def sherpaVerificata = sorgenteSherpa.elements.map { elementi ->
+    if (elementi.size() != 1) throw new GradleException("sherpa-onnx: atteso un solo AAR")
+    def aar = elementi.iterator().next().asFile
+    def impronta = java.security.MessageDigest.getInstance('SHA-256')
+    aar.withInputStream { input ->
+        byte[] blocco = new byte[65536]
+        for (int n = input.read(blocco); n >= 0; n = input.read(blocco)) impronta.update(blocco, 0, n)
+    }
+    def sha = impronta.digest().encodeHex().toString()
+    if (sha != sherpaSha) throw new GradleException("sherpa-onnx: impronta ${sha}, attesa ${sherpaSha}")
+    return aar
 }
 
 dependencies {
@@ -47,6 +98,15 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation "androidx.media:media:1.7.0"
+    // voci di Google: solo elenco e scaricamento (vedi VociMlKit), e solo con -PvociGoogle. La parte
+    // guava non è usata da nessuno e senza riduzione del codice peserebbe quasi 3 MB
+    if (vociGoogle) {
+        implementation("com.google.mlkit:genai-text-to-speech:1.0.0-alpha2") {
+            exclude group: 'org.jetbrains.kotlinx', module: 'kotlinx-coroutines-guava'
+        }
+    }
+    /* la voce del Lettore (vedi SintesiSherpa): variante con ONNX Runtime già dentro, la più piccola */
+    implementation files(sherpaVerificata)
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"

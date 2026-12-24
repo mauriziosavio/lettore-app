@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Solo la cartella delle foto dell'app (la usa Capacitor per lo scatto dal selettore
+     di file) e una sottocartella della cache: mai tutta la memoria. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <external-path name="my_images" path="." />
-    <cache-path name="my_cache_images" path="." />
+    <external-files-path name="immagini" path="Pictures/" />
+    <cache-path name="condivisi" path="condivisi/" />
 </paths>

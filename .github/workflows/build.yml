@@ -5,8 +5,16 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Una pubblicazione per volta, in ordine, e quella in corso non si interrompe mai. Se ne arrivano
+# altre, aspetta solo l'ultima (che contiene anche le precedenti).
+concurrency:
+  group: pubblica-apk
+  cancel-in-progress: false
+
 jobs:
   apk:
+    # firma e pubblicazione solo da main: un avvio a mano da un altro ramo non fa niente
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -25,8 +33,14 @@ jobs:
       - name: Dipendenze
         run: npm ci
 
+      - name: La pagina incorporata è quella di questa versione
+        run: .github/controlla-pagina.sh
+
       - name: Sincronizza web → android
         run: npx cap sync android
+
+      - name: Prove unitarie e lint (se falliscono non si pubblica)
+        run: cd android && chmod +x gradlew && ./gradlew testDebugUnitTest lintDebug --no-daemon --stacktrace
 
       - name: Chiave di firma
         run: printf '%s' "$KEYSTORE_B64" | base64 -d > android/app/lettore.p12
@@ -39,12 +53,33 @@ jobs:
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
           VERSION_CODE: ${{ github.run_number }}
 
+      - name: Verifica firma, contenuto, ABI e allineamento a 16 KB sul file da pubblicare
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk lettore.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner" verify lettore.apk
+          .github/controlla-firma.sh lettore.apk
+          .github/controlla-mlkit.sh lettore.apk assente
+          .github/controlla-pagina.sh lettore.apk
+          .github/controlla-librerie.sh lettore.apk "arm64-v8a"
+
       - name: Pubblica release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: build-${{ github.run_number }}
+        # «latest» è l'APK che scaricano tutti: mai a una build più vecchia di quelle già uscite (un
+        # lavoro rilanciato a mano). Il tag va sul commit compilato, non sulla punta di main che
+        # intanto può essere andata avanti; se esiste già altrove non si pubblica.
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk lettore.apk
-          gh release create "build-${{ github.run_number }}" lettore.apk \
-            --latest \
+          punta() { r=$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}") || return 1; printf '%s\n' "$r" | tail -1 | cut -f1; }
+          gia=$(punta)
+          if [ -n "$gia" ] && [ "$gia" != "$GITHUB_SHA" ]; then echo "il tag $TAG esiste già e punta a $gia"; exit 1; fi
+          ultima=$(gh release list --limit 1000 --exclude-drafts --exclude-pre-releases --json tagName --jq '[.[].tagName | select(test("^build-[0-9]+$")) | ltrimstr("build-") | tonumber] | max // 0')
+          latest=false
+          if [ "${{ github.run_number }}" -gt "$ultima" ]; then latest=true; fi
+          echo "ultima pubblicata: $ultima, questa: ${{ github.run_number }}, latest: $latest"
+          gh release create "$TAG" lettore.apk \
+            --target "$GITHUB_SHA" \
+            --latest=$latest \
             --title "Lettore APK (build ${{ github.run_number }})" \
             --notes "Compilazione automatica dal commit ${{ github.sha }}"
+          [ "$(punta)" = "$GITHUB_SHA" ] || { echo "il tag $TAG non è sul commit compilato"; exit 1; }

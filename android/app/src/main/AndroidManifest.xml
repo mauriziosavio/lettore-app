@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
     <application
+        android:name=".LettoreApp"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/backup_regole"
+        android:fullBackupContent="@xml/backup_regole_android11"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -18,6 +23,262 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- «Ehi Google, leggi … su Lettore» (vedi MainActivity.ascoltaRichiesta) -->
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- «Apri con» da File, Gmail, WhatsApp, Drive (vedi ApriCon) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/x-fictionbook+xml" />
+                <data android:mimeType="application/x-fictionbook" />
+                <data android:mimeType="text/fb2+xml" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!-- Per i tipi generici conta l'estensione. Nello stesso filtro restano i pattern
+                 per Android 7–11, così ignorare pathSuffix non apre la porta a qualunque ZIP. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="text/xml" />
+                <data android:mimeType="application/xml" />
+                <!-- Da Android 12 il suffisso basta, anche con molti punti e maiuscole miste. -->
+                <data android:pathSuffix=".pdf" tools:targetApi="31" />
+                <data android:pathSuffix=".pdF" tools:targetApi="31" />
+                <data android:pathSuffix=".pDf" tools:targetApi="31" />
+                <data android:pathSuffix=".pDF" tools:targetApi="31" />
+                <data android:pathSuffix=".Pdf" tools:targetApi="31" />
+                <data android:pathSuffix=".PdF" tools:targetApi="31" />
+                <data android:pathSuffix=".PDf" tools:targetApi="31" />
+                <data android:pathSuffix=".PDF" tools:targetApi="31" />
+                <data android:pathSuffix=".epub" tools:targetApi="31" />
+                <data android:pathSuffix=".epuB" tools:targetApi="31" />
+                <data android:pathSuffix=".epUb" tools:targetApi="31" />
+                <data android:pathSuffix=".epUB" tools:targetApi="31" />
+                <data android:pathSuffix=".ePub" tools:targetApi="31" />
+                <data android:pathSuffix=".ePuB" tools:targetApi="31" />
+                <data android:pathSuffix=".ePUb" tools:targetApi="31" />
+                <data android:pathSuffix=".ePUB" tools:targetApi="31" />
+                <data android:pathSuffix=".Epub" tools:targetApi="31" />
+                <data android:pathSuffix=".EpuB" tools:targetApi="31" />
+                <data android:pathSuffix=".EpUb" tools:targetApi="31" />
+                <data android:pathSuffix=".EpUB" tools:targetApi="31" />
+                <data android:pathSuffix=".EPub" tools:targetApi="31" />
+                <data android:pathSuffix=".EPuB" tools:targetApi="31" />
+                <data android:pathSuffix=".EPUb" tools:targetApi="31" />
+                <data android:pathSuffix=".EPUB" tools:targetApi="31" />
+                <data android:pathSuffix=".docx" tools:targetApi="31" />
+                <data android:pathSuffix=".docX" tools:targetApi="31" />
+                <data android:pathSuffix=".doCx" tools:targetApi="31" />
+                <data android:pathSuffix=".doCX" tools:targetApi="31" />
+                <data android:pathSuffix=".dOcx" tools:targetApi="31" />
+                <data android:pathSuffix=".dOcX" tools:targetApi="31" />
+                <data android:pathSuffix=".dOCx" tools:targetApi="31" />
+                <data android:pathSuffix=".dOCX" tools:targetApi="31" />
+                <data android:pathSuffix=".Docx" tools:targetApi="31" />
+                <data android:pathSuffix=".DocX" tools:targetApi="31" />
+                <data android:pathSuffix=".DoCx" tools:targetApi="31" />
+                <data android:pathSuffix=".DoCX" tools:targetApi="31" />
+                <data android:pathSuffix=".DOcx" tools:targetApi="31" />
+                <data android:pathSuffix=".DOcX" tools:targetApi="31" />
+                <data android:pathSuffix=".DOCx" tools:targetApi="31" />
+                <data android:pathSuffix=".DOCX" tools:targetApi="31" />
+                <data android:pathSuffix=".fb2" tools:targetApi="31" />
+                <data android:pathSuffix=".fB2" tools:targetApi="31" />
+                <data android:pathSuffix=".Fb2" tools:targetApi="31" />
+                <data android:pathSuffix=".FB2" tools:targetApi="31" />
+                <data android:pathSuffix=".txt" tools:targetApi="31" />
+                <data android:pathSuffix=".txT" tools:targetApi="31" />
+                <data android:pathSuffix=".tXt" tools:targetApi="31" />
+                <data android:pathSuffix=".tXT" tools:targetApi="31" />
+                <data android:pathSuffix=".Txt" tools:targetApi="31" />
+                <data android:pathSuffix=".TxT" tools:targetApi="31" />
+                <data android:pathSuffix=".TXt" tools:targetApi="31" />
+                <data android:pathSuffix=".TXT" tools:targetApi="31" />
+                <data android:pathSuffix=".fb2.zip" tools:targetApi="31" />
+                <data android:pathSuffix=".fb2.ziP" tools:targetApi="31" />
+                <data android:pathSuffix=".fb2.zIp" tools:targetApi="31" />
+                <data android:pathSuffix=".fb2.zIP" tools:targetApi="31" />
+                <data android:pathSuffix=".fb2.Zip" tools:targetApi="31" />
+                <data android:pathSuffix=".fb2.ZiP" tools:targetApi="31" />
+                <data android:pathSuffix=".fb2.ZIp" tools:targetApi="31" />
+                <data android:pathSuffix=".fb2.ZIP" tools:targetApi="31" />
+                <data android:pathSuffix=".fB2.zip" tools:targetApi="31" />
+                <data android:pathSuffix=".fB2.ziP" tools:targetApi="31" />
+                <data android:pathSuffix=".fB2.zIp" tools:targetApi="31" />
+                <data android:pathSuffix=".fB2.zIP" tools:targetApi="31" />
+                <data android:pathSuffix=".fB2.Zip" tools:targetApi="31" />
+                <data android:pathSuffix=".fB2.ZiP" tools:targetApi="31" />
+                <data android:pathSuffix=".fB2.ZIp" tools:targetApi="31" />
+                <data android:pathSuffix=".fB2.ZIP" tools:targetApi="31" />
+                <data android:pathSuffix=".Fb2.zip" tools:targetApi="31" />
+                <data android:pathSuffix=".Fb2.ziP" tools:targetApi="31" />
+                <data android:pathSuffix=".Fb2.zIp" tools:targetApi="31" />
+                <data android:pathSuffix=".Fb2.zIP" tools:targetApi="31" />
+                <data android:pathSuffix=".Fb2.Zip" tools:targetApi="31" />
+                <data android:pathSuffix=".Fb2.ZiP" tools:targetApi="31" />
+                <data android:pathSuffix=".Fb2.ZIp" tools:targetApi="31" />
+                <data android:pathSuffix=".Fb2.ZIP" tools:targetApi="31" />
+                <data android:pathSuffix=".FB2.zip" tools:targetApi="31" />
+                <data android:pathSuffix=".FB2.ziP" tools:targetApi="31" />
+                <data android:pathSuffix=".FB2.zIp" tools:targetApi="31" />
+                <data android:pathSuffix=".FB2.zIP" tools:targetApi="31" />
+                <data android:pathSuffix=".FB2.Zip" tools:targetApi="31" />
+                <data android:pathSuffix=".FB2.ZiP" tools:targetApi="31" />
+                <data android:pathSuffix=".FB2.ZIp" tools:targetApi="31" />
+                <data android:pathSuffix=".FB2.ZIP" tools:targetApi="31" />
+                <!-- Nei vecchi pathPattern .* si ferma al primo punto. Fino a dieci nel percorso. -->
+                <data android:pathPattern=".*\\.pdf" />
+                <data android:pathPattern=".*\\.PDF" />
+                <data android:pathPattern=".*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\.PDF" />
+                <data android:pathPattern=".*\\..*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\..*\\.PDF" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.PDF" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.PDF" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.PDF" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.PDF" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.PDF" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.PDF" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.PDF" />
+                <data android:pathPattern=".*\\.epub" />
+                <data android:pathPattern=".*\\.EPUB" />
+                <data android:pathPattern=".*\\..*\\.epub" />
+                <data android:pathPattern=".*\\..*\\.EPUB" />
+                <data android:pathPattern=".*\\..*\\..*\\.epub" />
+                <data android:pathPattern=".*\\..*\\..*\\.EPUB" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.epub" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.EPUB" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.epub" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.EPUB" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.epub" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.EPUB" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.epub" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.EPUB" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.epub" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.EPUB" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.epub" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.EPUB" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.epub" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.EPUB" />
+                <data android:pathPattern=".*\\.docx" />
+                <data android:pathPattern=".*\\.DOCX" />
+                <data android:pathPattern=".*\\..*\\.docx" />
+                <data android:pathPattern=".*\\..*\\.DOCX" />
+                <data android:pathPattern=".*\\..*\\..*\\.docx" />
+                <data android:pathPattern=".*\\..*\\..*\\.DOCX" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.docx" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.DOCX" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.docx" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.DOCX" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.docx" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.DOCX" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.docx" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.DOCX" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.docx" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.DOCX" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.docx" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.DOCX" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.docx" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.DOCX" />
+                <data android:pathPattern=".*\\.fb2" />
+                <data android:pathPattern=".*\\.FB2" />
+                <data android:pathPattern=".*\\..*\\.fb2" />
+                <data android:pathPattern=".*\\..*\\.FB2" />
+                <data android:pathPattern=".*\\..*\\..*\\.fb2" />
+                <data android:pathPattern=".*\\..*\\..*\\.FB2" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.fb2" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.FB2" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.fb2" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.FB2" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.fb2" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.FB2" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.fb2" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.FB2" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.fb2" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.FB2" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.fb2" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.FB2" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.fb2" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.FB2" />
+                <data android:pathPattern=".*\\.txt" />
+                <data android:pathPattern=".*\\.TXT" />
+                <data android:pathPattern=".*\\..*\\.txt" />
+                <data android:pathPattern=".*\\..*\\.TXT" />
+                <data android:pathPattern=".*\\..*\\..*\\.txt" />
+                <data android:pathPattern=".*\\..*\\..*\\.TXT" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.txt" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.TXT" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.txt" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.TXT" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.txt" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.TXT" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.txt" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.TXT" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.txt" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.TXT" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.txt" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.TXT" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.txt" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.TXT" />
+                <data android:pathPattern=".*\\.fb2\\.zip" />
+                <data android:pathPattern=".*\\.FB2\\.ZIP" />
+                <data android:pathPattern=".*\\..*\\.fb2\\.zip" />
+                <data android:pathPattern=".*\\..*\\.FB2\\.ZIP" />
+                <data android:pathPattern=".*\\..*\\..*\\.fb2\\.zip" />
+                <data android:pathPattern=".*\\..*\\..*\\.FB2\\.ZIP" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.fb2\\.zip" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.FB2\\.ZIP" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.fb2\\.zip" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.FB2\\.ZIP" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.fb2\\.zip" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.FB2\\.ZIP" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.fb2\\.zip" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.FB2\\.ZIP" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.fb2\\.zip" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.FB2\\.ZIP" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.fb2\\.zip" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.FB2\\.ZIP" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.fb2\\.zip" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.FB2\\.ZIP" />
+            </intent-filter>
+            <!-- «Condividi»: qui l'indirizzo del file non si può guardare; se non è un libro lo si dice -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/x-fictionbook+xml" />
+                <data android:mimeType="application/x-fictionbook" />
+                <data android:mimeType="text/fb2+xml" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="text/xml" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
         </activity>
 
         <!-- Android Auto: dichiara l'app come sorgente multimediale -->
@@ -32,7 +293,19 @@
             <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
         </service>
+
+        <!-- ▶ da cuffie o Bluetooth ad app spenta: riprende il libro -->
+        <receiver
+            android:name="androidx.media.session.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -42,6 +315,15 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
     </application>
+
+    <!-- Da Android 11 un'app vede solo chi dichiara di cercare. Senza TTS_SERVICE non si
+         trova nessun motore vocale e la voce non parte più. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <provider android:authorities="androidx.car.app.connection" />
+    </queries>
 
     <!-- Permissions -->
 
