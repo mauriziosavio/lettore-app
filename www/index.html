@@ -120,6 +120,15 @@
   }
   #bookTitle.lungo{font-size:.72rem; line-height:1.22}
   html:not([data-vista="reader"]) #bookTitle{display:none}
+  /* caratteri di sistema molto grandi: intestazione e player si mangiavano la pagina. Le classi
+     le mette misure(), un gradino alla volta, solo finché al libro non resta il 40% dell'altezza */
+  html.stretto[data-vista="reader"] #bookTitle,html.stretto #capLbl{display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden}
+  html.stretto .wordmark .ver,html.stretto #etaLbl::after{display:none}
+  html.stretto .meta{flex-wrap:wrap; white-space:nowrap; row-gap:0}
+  html.stretto2[data-vista="reader"] #bookTitle,html.stretto2 #capLbl{-webkit-line-clamp:1}
+  html.stretto2 .wordmark .wmT,html.stretto2 .ctrls .tv{display:none}
+  html.stretto2 .tool{font-size:0; min-height:44px} html.stretto2 #stopBtn,html.stretto2 #sleepBtn{height:48px}
+  html.stretto2 #rateChips,html.stretto2 #temaChips{grid-template-columns:repeat(3,1fr)}
 
   main{
     max-width:42rem; margin:0 auto;
@@ -379,7 +388,15 @@
   #capRiga:focus-visible{outline:2px solid var(--accent)}
   /* il nome del capitolo va a capo, mai troncato (l'altezza la segue misure()) */
   #capLbl{flex:1; min-width:0; overflow-wrap:anywhere; line-height:1.3}
-  #capRiga .chev{width:16px;height:16px;color:var(--muted)}
+  /* capitolo prima e dopo, ai lati del nome: 44px di presa ciascuno */
+  #capNav{display:flex; align-items:center; margin:0 -8px}
+  #capNav.no{display:none}
+  #capNav #capRiga{flex:1; min-width:0; margin:0; padding:0 4px}
+  .capGo{flex:none; width:44px; height:44px; border:0; padding:0; background:none; color:var(--ink); border-radius:50%; cursor:pointer; display:grid; place-items:center}
+  .capGo:active{background:var(--accent-soft)}
+  .capGo:focus-visible{outline:2px solid var(--accent); outline-offset:-2px}
+  .capGo[aria-disabled=true]{opacity:.35}
+  #capPrec .ico{transform:scaleX(-1)}
   /* 44px di presa per il dito, ma ne occupa 30 nel disegno (margini negativi) */
   #bar{position:relative; height:44px; display:flex; align-items:center; cursor:pointer; touch-action:none; margin:-7px 4px}
   #barTrack{position:relative; flex:1; height:5px; border-radius:99px; background:color-mix(in srgb,var(--line-2) 45%,transparent); overflow:visible; transition:height .15s}
@@ -415,6 +432,10 @@
     width:68px; height:68px; flex:none; border-radius:50%;
     background:var(--accent); color:var(--accent-ink);
     box-shadow:0 6px 18px -4px color-mix(in srgb, var(--accent) 60%, transparent);
+  }
+  @media (max-width:359px){ /* sotto i 360 px «Timer» usciva dallo schermo */
+    .ctrls{grid-template-columns:1fr 50px 68px 50px 1fr; gap:2px}
+    .ctrls #prevBtn,.ctrls #nextBtn{width:50px} .ctrls #stopBtn,.ctrls #sleepBtn{width:56px}
   }
   /* icona + etichetta, come gli strumenti qui sotto: ■ e luna da soli non si capivano */
   #stopBtn,#sleepBtn{width:60px; height:52px; color:var(--muted)}
@@ -649,18 +670,21 @@
     border-radius:2px; background:var(--line-2); opacity:.7}
   #pMini:focus-visible{outline:2px solid var(--accent); border-radius:8px}
   #player.mini{padding-top:12px}
-  #player.mini .pwrap{display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:12px; align-items:center;
-    grid-template-areas:"bar bar" "cap ctr" "meta ctr"}
+  #player.mini .pwrap{display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; align-items:center;
+    grid-template-areas:"bar bar bar bar" "cp cap cs ctr" "cp meta cs ctr"}
+  #player.mini #capNav:not(.no){display:contents}
+  #player.mini #capPrec{grid-area:cp; margin-left:-12px} #player.mini #capSucc{grid-area:cs}
+  #player.mini.timerOn #capNav:not(.no)~.meta #etaLbl{display:none} /* col timer acceso lo spazio non basta per tutti */
   #player.mini #bar{grid-area:bar; height:10px; margin:0 4px 4px; pointer-events:none}
   #player.mini #pMini{top:-16px}
   #player.mini #barTrack{height:3px}
   #player.mini #barKnob{display:none}
   #player.mini #capRiga{grid-area:cap; min-height:30px}
-  #player.mini .meta{grid-area:meta; margin-top:2px; white-space:nowrap}
+  #player.mini .meta{grid-area:meta; flex-wrap:wrap; gap:0 10px; margin-top:2px; white-space:nowrap}
   #player.mini #pctLbl,#player.mini .mL i,#player.mini #etaLbl::after{display:none} /* la percentuale la dice già la barra */
   #player.mini #capRiga .ico{display:none} #player.mini #capLbl{font-size:.8rem}
   #player.mini #capRiga{position:relative} #player.mini #capRiga::after{content:""; position:absolute; inset:-4px 0 -20px} /* 44px di presa anche da ridotto */
-  #player.mini .ctrls{grid-area:ctr; display:flex; align-items:center; gap:2px; margin:0}
+  #player.mini .ctrls{grid-area:ctr; display:flex; align-items:center; gap:2px; margin:0 0 0 10px}
   #player.mini.timerOn #sleepBtn{display:grid} /* timer acceso: resta visibile anche da ridotto */
   #player.mini #prevBtn,#player.mini #nextBtn,#player.mini #stopBtn,#player.mini #sleepBtn,#player.mini .tools{display:none}
   #player.mini #playBtn{width:54px; height:54px}
@@ -683,7 +707,7 @@
     .ctrls{grid-template-columns:1fr 48px 72px 48px 1fr; gap:0}
     #prevBtn,#nextBtn{width:48px}
     /* anche i fogli stanno a destra: il libro resta in vista a sinistra */
-    #tocCard,#opzCard,#ascCard{margin:0 0 0 auto; width:26rem; max-height:calc(100dvh - var(--safe-t)); border-radius:var(--r-xl) 0 0 0}
+    #tocCard,#opzCard,#ascCard{margin:0 0 0 auto; width:min(26rem,100%); max-height:calc(100dvh - var(--safe-t)); border-radius:var(--r-xl) 0 0 0}
     #tocCard{min-height:calc(100dvh - var(--safe-t))}
     html[data-vista="reader"] #toast{left:calc((100% - 320px)/2); bottom:16px; max-width:calc(100vw - 352px)}
   }
@@ -705,6 +729,66 @@
   #pwAz{display:flex; gap:8px; margin-top:8px}
   #pwAz .chip{flex:1; min-height:52px; font-size:.95rem}
   @media (prefers-reduced-motion:reduce){#pw,#pwCard{animation:none}}
+
+  /* ---------- segnalibri, dentro il foglio Indice ---------- */
+  #tocSchede{display:flex; gap:4px; margin:0 16px 12px; padding:4px; border-radius:var(--r-m); background:var(--chip)}
+  #tocSchede button{flex:1 1 0; min-width:0; min-height:44px; padding:4px 8px; border:0; border-radius:var(--r-s); background:none; color:var(--ink); font-size:.92rem; font-weight:600; cursor:pointer}
+  #tocSchede button[aria-selected=true]{background:var(--paper-3); color:var(--accent); box-shadow:0 1px 4px rgba(0,0,0,.18)}
+  #tocSchede button:focus-visible{outline:2px solid var(--accent); outline-offset:-2px}
+  #tocCard.segni #tocTools,#tocCard.segni #tocList{display:none}
+  #segni{display:none; flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:0 16px calc(16px + var(--safe-b))}
+  #tocCard.segni #segni{display:block}
+  #segAdd{
+    display:flex; align-items:center; gap:14px; width:100%; min-height:60px; padding:10px 16px; border:0; text-align:left;
+    border-radius:var(--r-m); background:var(--accent); color:var(--accent-ink); font-size:.98rem; font-weight:650; cursor:pointer;
+  }
+  #segAdd span{min-width:0; overflow-wrap:anywhere}
+  #segAdd small{display:block; margin-top:2px; font-size:.8rem; font-weight:500; line-height:1.35}
+  #segAdd[aria-disabled=true]{background:var(--chip); color:var(--ink); cursor:default}
+  #segVuoto{padding:16px 4px; color:var(--muted); font-size:.92rem; line-height:1.5}
+  .segRiga{display:flex; flex-wrap:wrap; align-items:center; padding:6px 0; border-bottom:1px solid color-mix(in srgb,var(--line) 80%,transparent)}
+  .segVai{flex:1; min-width:0; min-height:48px; padding:8px 6px; border:0; border-radius:var(--r-s); background:none; color:var(--ink); text-align:left; cursor:pointer; font-size:.95rem; line-height:1.4}
+  .segVai:active{background:var(--accent-soft)}
+  .segVai span{display:block; overflow-wrap:anywhere}
+  .segVai .segT{font-family:var(--serif)}
+  .segVai .segD{margin-top:3px; font-size:.8rem; color:var(--muted); font-variant-numeric:tabular-nums}
+  .segVai .segN{margin-top:5px; padding-left:10px; border-left:3px solid var(--accent); font-size:.9rem}
+  .segAz{flex:none; width:44px; height:44px; border:0; padding:0; border-radius:50%; background:none; color:var(--muted); cursor:pointer; display:grid; place-items:center}
+  .segAz .ico{width:20px; height:20px}
+  .segVai:focus-visible,.segAz:focus-visible,#segAdd:focus-visible{outline:2px solid var(--accent); outline-offset:-2px}
+  .segForm{flex:1 0 100%; display:flex; gap:8px; padding:4px 0 8px}
+  .segForm input{flex:1; min-width:0; min-height:48px; border:0; background:var(--chip); color:var(--ink); border-radius:var(--r-m); padding:0 14px; font-size:1rem}
+  .segForm .chip{min-height:48px}
+
+  /* ---------- copia di sicurezza, in fondo alla libreria ---------- */
+  #copia{margin:30px 0 0; padding:18px 0 0; border-top:1px solid var(--line)}
+  #copia h2{margin:0 0 8px; font-family:var(--sans); font-size:.7rem; font-weight:700; letter-spacing:.13em; text-transform:uppercase; color:var(--muted)}
+  #copia p{margin:0 0 12px; font-size:.86rem; line-height:1.5; color:var(--muted)}
+  #copia div{display:flex; flex-wrap:wrap; gap:8px}
+  #copia .chip{flex:1 1 9rem; min-height:48px; font-size:.92rem}
+  #copia .chip:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+  .rec.senza .rlibro img{opacity:.55}
+
+  /* ---------- timer di spegnimento ---------- */
+  #tim{position:fixed; inset:0; z-index:30; display:none; background:var(--scrim); animation:velo .2s ease-out both}
+  #timCard{
+    position:absolute; left:0; right:0; bottom:0; margin:0 auto; width:min(42rem,100%); max-height:86dvh;
+    display:flex; flex-direction:column; background:var(--paper-3); border-radius:var(--r-xl) var(--r-xl) 0 0;
+    box-shadow:0 -12px 40px rgba(0,0,0,.28); animation:foglio .3s var(--ease) both;
+  }
+  #timCard::before{content:""; flex:none; width:36px; height:4px; border-radius:2px; background:var(--line-2); opacity:.55; margin:9px auto 0}
+  #timCard:focus{outline:none}
+  #timList{overflow:auto; overscroll-behavior:contain; padding:2px 20px calc(20px + var(--safe-b))}
+  #timChips{display:flex; flex-wrap:wrap; gap:8px}
+  #timChips .chip{flex:1 1 4.5rem; padding:6px 8px; min-height:52px; font-size:.95rem}
+  #timChips .largo{flex-basis:100%}
+  #timChips small{display:block; font-size:.8rem; font-weight:500; line-height:1.4; margin-top:2px; overflow-wrap:anywhere}
+  #timChips .chip:not(.on) small{color:var(--muted)}
+  #timChips .chip[aria-disabled=true]{background:none; border-color:var(--line); color:var(--muted); cursor:default}
+  @media (prefers-reduced-motion:reduce){#tim,#timCard{animation:none}}
+  @media (orientation:landscape) and (max-height:520px){
+    #timCard{margin:0 0 0 auto; width:min(26rem,100%); max-height:calc(100dvh - var(--safe-t)); border-radius:var(--r-xl) 0 0 0}
+  }
 
   /* ---------- toast ---------- */
   #toast{
@@ -736,6 +820,8 @@
   <symbol id="i-succ" viewBox="0 0 24 24"><rect x="16.6" y="5" width="2.4" height="14" rx="1"/><path d="M5 6.2v11.6a.8.8 0 0 0 1.2.7l8.2-5.8a.8.8 0 0 0 0-1.4L6.2 5.5A.8.8 0 0 0 5 6.2z"/></symbol>
   <symbol id="i-libro" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 8h6M9 11.5h6"/></symbol>
   <symbol id="i-piu" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-segno" viewBox="0 0 24 24"><path d="M6.5 4.5a1.5 1.5 0 0 1 1.5-1.5h8a1.5 1.5 0 0 1 1.5 1.5V21L12 16.8 6.5 21z"/></symbol>
+  <symbol id="i-matita" viewBox="0 0 24 24"><path d="M4 20l1-4.2L16.2 4.6a1.8 1.8 0 0 1 2.6 0l.6.6a1.8 1.8 0 0 1 0 2.6L8.2 19zM14.5 6.3l3.2 3.2"/></symbol>
 </svg>
 
 <header>
@@ -789,6 +875,11 @@
       <li><b>Tutto sul tuo dispositivo.</b> Il file non viene caricato da nessuna parte: con le voci del dispositivo anche la lettura resta in locale. Solo quelle «con internet» mandano il testo a chi le fornisce.</li>
       <li><b>Voce e ritmo tuoi.</b> Scegli la voce italiana del dispositivo e regola la velocità; tocca una frase per partire da lì.</li>
     </ul>
+    <section id="copia" aria-labelledby="copiaT">
+      <h2 id="copiaT">Copia di sicurezza</h2>
+      <p>Un piccolo file con segnalibri, note, pronunce, impostazioni, statistiche ed elenco dei libri (non i libri stessi). Serve se cambi telefono o reinstalli l'app.<span id="copiaQ"></span></p>
+      <div><button id="copiaSalva" class="chip" type="button">Salva una copia</button><button id="copiaRiprendi" class="chip" type="button">Ripristina</button></div>
+    </section>
     <p id="apkHint" style="margin:26px 0 0;font-size:.92rem;line-height:1.5"><a style="color:var(--accent)" href="https://mauriziosavio.github.io/lettore/scarica.html">Su Android c'è anche l'app: legge pure a schermo spento — scaricala qui</a></p>
   </div></section>
 
@@ -803,8 +894,12 @@
 <footer id="player">
   <button id="pMini" type="button" aria-label="Riduci il lettore" aria-expanded="true"></button>
   <div class="pwrap">
-    <div id="capRiga" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="Apri l'indice">
-      <svg class="ico" aria-hidden="true"><use href="#i-lista"/></svg><span id="capLbl"></span><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>
+    <div id="capNav" class="no">
+      <button id="capPrec" class="capGo" type="button" aria-label="Capitolo precedente"><svg class="ico" aria-hidden="true"><use href="#i-chev"/></svg></button>
+      <div id="capRiga" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="Apri l'indice">
+        <svg class="ico" aria-hidden="true"><use href="#i-lista"/></svg><span id="capLbl"></span>
+      </div>
+      <button id="capSucc" class="capGo" type="button" aria-label="Capitolo successivo"><svg class="ico" aria-hidden="true"><use href="#i-chev"/></svg></button>
     </div>
     <div id="bar" role="slider" aria-label="Posizione nel libro" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
       <div id="barTrack"><div id="barFill"></div><div id="barKnob"></div></div>
@@ -824,7 +919,7 @@
       <button id="nextBtn" type="button" aria-label="Frase successiva">
         <svg class="ico piena" style="width:28px;height:28px" aria-hidden="true"><use href="#i-succ"/></svg>
       </button>
-      <button id="sleepBtn" type="button" aria-label="Timer di spegnimento"></button>
+      <button id="sleepBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Timer di spegnimento"></button>
     </div>
     <div class="tools">
       <button class="tool" id="ascBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Voce e velocità"><span id="rateLbl">1×</span>Velocità</button>
@@ -928,6 +1023,10 @@
       <span>Indice</span>
       <button id="tocChiudi" class="shChiudi" type="button" aria-label="Chiudi l'indice"><svg class="ico" aria-hidden="true"><use href="#i-chiudi"/></svg></button>
     </div>
+    <div id="tocSchede" role="tablist" aria-label="Indice">
+      <button id="schCap" type="button" role="tab" aria-selected="true" aria-controls="tocList">Capitoli</button>
+      <button id="schSegni" type="button" role="tab" aria-selected="false" aria-controls="segni">Segnalibri</button>
+    </div>
     <div id="tocTools">
       <div class="tocRiga">
         <div class="cercaBox">
@@ -943,6 +1042,11 @@
       </div>
     </div>
     <div id="tocList"></div>
+    <div id="segni" role="tabpanel" aria-labelledby="schSegni">
+      <button id="segAdd" type="button"><svg class="ico" aria-hidden="true"><use href="#i-segno"/></svg><span><b id="segAddT"></b><small id="segAddQui"></small></span></button>
+      <p id="segVuoto">Qui restano i punti che vuoi ritrovare: una frase, una correzione da fare, l'inizio di una scena. Il punto in cui sei arrivato si ricorda già da solo.</p>
+      <div id="segLista" role="list"></div>
+    </div>
   </div>
 </div>
 
@@ -967,7 +1071,28 @@
   </div>
 </div>
 
+<div id="tim" aria-hidden="true">
+  <div id="timCard" role="dialog" aria-modal="true" aria-label="Timer di spegnimento">
+    <div class="shHead">
+      <span>Timer di spegnimento</span>
+      <button id="timChiudi" class="shChiudi" type="button" aria-label="Chiudi"><svg class="ico" aria-hidden="true"><use href="#i-chiudi"/></svg></button>
+    </div>
+    <div id="timList">
+      <p class="nota" id="timStato"></p>
+      <div id="timChips" role="group" aria-label="Quando fermare la lettura">
+        <button class="chip largo" data-min="0" type="button">Spento</button>
+        <button class="chip" data-min="15" type="button">15 min</button>
+        <button class="chip" data-min="30" type="button">30 min</button>
+        <button class="chip" data-min="45" type="button">45 min</button>
+        <button class="chip" data-min="60" type="button">60 min</button>
+        <button class="chip largo" data-min="cap" type="button">Fine del capitolo<small id="timCapNota"></small></button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="toast" role="status"></div>
+<input type="file" id="copiaInput" accept=".json,application/json,text/plain,application/octet-stream" hidden>
 <input type="file" id="fileInput" accept=".pdf,.docx,.doc,.txt,.epub,.fb2,.zip,application/pdf,application/epub+zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/x-fictionbook+xml,application/x-fictionbook,application/zip,application/octet-stream" hidden>
 
 <script>/**
@@ -1047,7 +1172,16 @@ const landing=$("landing"), busy=$("busy"), busyMsg=$("busyMsg"), reader=$("read
 /* Il margine sotto il testo segue l'altezza VERA del player (che cambia con
    lo schermo e con la riga del capitolo su 1 o 2 righe): mai righe coperte. */
 const diLato=matchMedia("(orientation:landscape) and (max-height:520px)"); // player in colonna a destra
+function stringi(){
+  const cl=document.documentElement.classList, testa=document.querySelector("header");
+  cl.remove("stretto","stretto2");
+  if(!player.offsetHeight)return;
+  const troppo=()=>testa.offsetHeight+(diLato.matches?0:player.offsetHeight)>innerHeight*(diLato.matches?.35:.6);
+  if(troppo())cl.add("stretto");
+  if(troppo()||player.scrollWidth>player.clientWidth)cl.add("stretto2");
+}
 function misure(){
+  stringi();
   const r=document.documentElement, h=player.offsetHeight&&(diLato.matches?1:player.offsetHeight), hh=document.querySelector("header").offsetHeight;
   if(h){
     document.querySelector("main").style.paddingBottom=(h+34)+"px";
@@ -1059,6 +1193,7 @@ function misure(){
 try{
   const ro=new ResizeObserver(misure);
   ro.observe(player); ro.observe(document.querySelector("header"));
+  window.addEventListener("resize",misure); // cambia l'altezza dello schermo, non quella del player
 }catch(e){}
 
 let book=null;          // {key,name,pars:[{text,page}],numPages}
@@ -1096,6 +1231,7 @@ let cps1=14; // caratteri letti al secondo a velocità 1× (si ricalibra ascolta
 let fs=1, lh=1.75, tema="", pron=[]; // aspetto e pronunce personalizzate
 let pausa=1; // quanto respirano le pause: 0.6 brevi, 1 naturali, 1.45 ampie
 let playerMini=false; // player ridotto a una riga (più testo a schermo)
+const FOGLI_ALTRI=[]; // fogli che si aggiungono da soli a FOGLI
 try{
   const s=JSON.parse(localStorage.getItem("lettore:settings")||"{}");
   if(s.rate)rate=s.rate; if(s.voiceName)voiceName=s.voiceName; if(s.voceUri)voceUri=s.voceUri;
@@ -1262,11 +1398,22 @@ if(CAP){ /* nell'APK le voci sono quelle del TTS di Android: le chiediamo al plu
     CAP.LetturaService.addListener("mediaAction",d=>{
       if(!d)return;
       if(typeof d.chiave==="string")chiaveServizio=d.chiave;
+      if(d.azione==="file"){arrivaFile(d);return;}
+      if(d.azione==="timer"){ // si è fermato da solo, a fine frase o a fine capitolo, qualunque libro leggesse
+        if(d.capitolo?sleepCap:sleepAt)timerFatto(true);
+        return;
+      }
       /* ogni evento dice di QUALE libro parla: se il servizio ha ancora in
          mano un altro libro (appena cambiato dalla libreria), le sue posizioni
          non devono finire sul libro aperto. Chiave assente = APK vecchio: vale. */
       if(d.azione==="voceko"&&typeof d.chiave==="string"&&book&&d.chiave!==book.key){
         d={azione:"voceko"}; // la voce vale per tutti i libri: il ripiego si applica comunque
+      }
+      if(d.azione==="errore"&&typeof d.chiave==="string"&&book&&d.chiave!==book.key){
+        /* si è arreso su un altro libro, o senza libro («libro» arriva con la chiave vuota): va detto lo stesso */
+        if(Date.now()-(setPlaying._quando||0)>2500){playing=!!d.playing;updatePlayBtn();}
+        toast(GUAI[d.motivo]||GUAI.motore,8000);
+        return;
       }
       if(typeof d.chiave==="string"&&book&&d.chiave!==book.key){
         if(d.chiave===""||d.azione==="voceko")return; // "" = servizio senza libro: non vale
@@ -1308,7 +1455,7 @@ if(CAP){ /* nell'APK le voci sono quelle del TTS di Android: le chiediamo al plu
         if(book&&typeof d.i==="number"&&d.i>=0&&d.i<sents.length&&d.i!==idx)setIndex(d.i,{daNativo:true});
         if(!playing)ripristinaParola();
         /* se la pausa arriva allo scadere del timer, spegni anche il chip 🌙 */
-        if(!playing)timerScaduto(true);
+        if(!playing)timerScaduto(true); else if(!document.hidden)timerRiproponi();
       }else if(d.azione==="fine"){
         playing=false; updatePlayBtn(); ripristinaParola(); fineLibro();
       }
@@ -1557,44 +1704,108 @@ document.querySelectorAll("#pauseChips .chip").forEach(c=>c.addEventListener("cl
 }));
 
 /* ============================== timer di spegnimento ============================== */
-/* Un tocco sul chip 🌙 passa da spento → 15 → 30 → 60 minuti → spento.
-   Nell'APK il conto alla rovescia vive nel SERVIZIO NATIVO (il JS in background
-   è congelato); sul web viene controllato a ogni fine frase. */
-const sleepBtn=$("sleepBtn"), SLEEP_MIN=[15,30,60];
-let sleepAt=0; // istante (ms) in cui fermarsi; 0 = timer spento
+/* Il pulsante apre un foglio: spento, dei minuti, oppure «Fine del capitolo». Nell'APK
+   il conto vive nel SERVIZIO NATIVO (il JS in background è congelato); sul web si guarda
+   a ogni fine frase. In tutti e due i casi la frase cominciata si finisce, e il
+   segnalibro va su quella dopo. */
+const sleepBtn=$("sleepBtn");
+let sleepAt=0; // istante (ms) in cui fermarsi; 0 = nessun conto dei minuti
+let sleepCap=false; // fermarsi alla fine del capitolo
+let sleepMin=0; // i minuti scelti: servono a riproporli
+let sleepUltimo=null; // {min,quando}: il timer che ha appena fermato la lettura (min "cap" = capitolo)
 function sleepChip(){
-  const on=sleepAt>Date.now();
-  const testo=on?Math.max(1,Math.ceil((sleepAt-Date.now())/60000))+" min":"Timer";
+  const min=sleepAt>Date.now(), on=min||sleepCap;
+  const testo=min?Math.max(1,Math.ceil((sleepAt-Date.now())/60000))+" min":sleepCap?"Fine cap.":"Timer";
   sleepBtn.innerHTML='<svg class="ico" style="width:24px;height:24px" aria-hidden="true"><use href="#i-luna"/></svg><span class="emo">🌙 </span><span class="tv"></span>';
   sleepBtn.querySelector(".tv").textContent=testo;
   sleepBtn.classList.toggle("on",on); sleepBtn.setAttribute("aria-pressed",on);
   player.classList.toggle("timerOn",on);
-  sleepBtn.setAttribute("aria-label",on?"Timer di spegnimento: "+testo+" (tocca per cambiare)":"Timer di spegnimento");
+  sleepBtn.setAttribute("aria-label","Timer di spegnimento"+(min?": mancano "+testo:sleepCap?": alla fine del capitolo":""));
 }
-function setSleep(min,quiet){
-  sleepAt=min>0?Date.now()+min*60000:0;
-  if(CAP){try{CAP.LetturaService.timer({minuti:min}).catch(()=>{});}catch(e){}}
+function setSleep(min,quiet){ // minuti, "cap" = alla fine del capitolo, 0 = spento
+  sleepCap=min==="cap"; sleepMin=sleepCap?0:+min||0; sleepUltimo=null;
+  sleepAt=sleepMin>0?Date.now()+sleepMin*60000:0;
+  if(CAP){try{CAP.LetturaService.timer(sleepCap?{minuti:0,fineCapitolo:true}:{minuti:sleepMin}).catch(()=>{});}catch(e){}}
   sleepChip();
-  if(!quiet)toast(min>0?"La lettura si fermerà da sola tra "+min+" minuti.":"Timer di spegnimento annullato.");
+  if(!quiet)toast(sleepCap?"La lettura si fermerà da sola alla fine del capitolo."
+    :sleepMin>0?"La lettura si fermerà da sola tra "+sleepMin+" minuti, a fine frase.":"Timer di spegnimento annullato.");
 }
-sleepBtn.addEventListener("click",()=>{
-  const left=sleepAt?Math.ceil((sleepAt-Date.now())/60000):0;
-  const next=SLEEP_MIN.find(m=>m>left);
-  setSleep(next||0);
-});
+/* Con la frase i finisce un capitolo? Uno di una o due frasi sole («Parte prima», e subito
+   sotto «Capitolo 1») non è una fine: stessa regola in Regole.fineCapitolo del servizio. */
+function fineCapitoloA(i){
+  if(i>=sents.length-1)return true;
+  let lo=0,hi=capitoli.length-1;
+  while(lo<=hi){
+    const m=(lo+hi)>>1, c=capitoli[m].i;
+    if(c===i+1)return c-(m?capitoli[m-1].i:0)>2;
+    if(c<i+1)lo=m+1; else hi=m-1;
+  }
+  return false;
+}
+function ultimaDelCapitolo(i){ // la frase con cui finirà il capitolo in cui cade la i
+  for(const c of capitoli)if(c.i>i&&fineCapitoloA(c.i-1))return c.i-1;
+  return sents.length-1;
+}
+function timSync(){
+  const min=sleepAt>Date.now()?Math.max(1,Math.ceil((sleepAt-Date.now())/60000)):0, haCap=capitoli.length>0;
+  $("timStato").textContent=min?"La lettura si ferma tra "+min+(min===1?" minuto":" minuti")+", finita la frase."
+    :sleepCap?"La lettura si ferma alla fine del capitolo.":"La lettura si ferma da sola, sempre a fine frase. Il segnalibro resta lì.";
+  document.querySelectorAll("#timChips .chip").forEach(c=>{
+    const v=c.dataset.min, on=v==="cap"?sleepCap:v==="0"?!min&&!sleepCap:!!min&&+v===sleepMin;
+    c.classList.toggle("on",on); c.setAttribute("aria-pressed",on);
+  });
+  const cap=document.querySelector('#timChips [data-min="cap"]');
+  if(haCap)cap.removeAttribute("aria-disabled"); else cap.setAttribute("aria-disabled","true");
+  const u=haCap?ultimaDelCapitolo(idx):0, m=haCap?Math.max(1,Math.round((etaResto[idx]-etaResto[u+1])/(cps1*rate)/60)):0;
+  $("timCapNota").textContent=!haCap?"In questo libro non ho riconosciuto capitoli."
+    :(u>=sents.length-1?"È l'ultimo: finisce il libro, tra circa ":"Tra circa ")+m+(m===1?" minuto":" minuti")+" di ascolto";
+}
+FOGLI_ALTRI.push("tim");
+sleepBtn.addEventListener("click",()=>{timSync();apriFoglio($("tim"),sleepBtn);});
+document.querySelectorAll("#timChips .chip").forEach(c=>c.addEventListener("click",()=>{
+  const v=c.dataset.min;
+  if(c.getAttribute("aria-disabled")==="true"){toast($("timCapNota").textContent);return;}
+  const cera=sleepAt>0||sleepCap;
+  chiudiFoglio($("tim")); setSleep(v==="cap"?v:+v,v==="0"&&!cera);
+}));
+$("timChiudi").addEventListener("click",()=>chiudiFoglio($("tim")));
+$("tim").addEventListener("click",e=>{if(e.target===$("tim"))chiudiFoglio($("tim"));});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")chiudiFoglio($("tim"));});
 setInterval(()=>{if(sleepAt&&!timerScaduto())sleepChip();},20000); // tiene aggiornato il conto sul chip
 sleepChip();
-/* L'UNICO punto che consuma la scadenza. Prima la azzerava anche il chip, che si
-   aggiorna ogni 20 s: se arrivava per primo, sul web la lettura non si fermava più.
+/* Il timer ha fermato la lettura: si spegne, lo si dice, e per un po' lo si ricorda */
+function timerFatto(dillo){
+  if(!sleepAt&&!sleepCap)return;
+  const cap=sleepCap; sleepUltimo=dillo?{min:cap?"cap":sleepMin||30,quando:Date.now()}:null;
+  sleepAt=0; sleepCap=false; sleepChip();
+  if(dillo)toast((cap?"Il capitolo è finito":"Timer")+": lettura in pausa. Buonanotte!");
+}
+/* ▶ pochi minuti dopo: chi è ancora sveglio riprende, e con un tocco rimette lo stesso timer */
+function timerRiproponi(){
+  const u=sleepUltimo; sleepUltimo=null;
+  if(!u||Date.now()-u.quando>15*60000||sleepAt||sleepCap||(u.min==="cap"&&!capitoli.length))return;
+  toast("Riprendo. Rimetto il timer?",10000,{testo:u.min==="cap"?"Fine capitolo":u.min+" min",fn:()=>setSleep(u.min)});
+}
+/* La scadenza dei minuti. Sul web, con la voce che parla, non taglia la frase: ci pensa
+   timerFerma quando finisce (qui solo se la voce tace o si è incantata).
    dalNativo = il servizio ha appena messo in pausa (il suo orologio può anticipare). */
 function timerScaduto(dalNativo){
   if(!sleepAt||Date.now()<sleepAt-(dalNativo?2000:0))return false;
-  /* nell'APK a fermare la voce è il servizio: gli si lascia il tempo di dirlo */
-  if(CAP&&!dalNativo&&playing&&Date.now()<sleepAt+30000)return false;
+  /* nell'APK a fermare la voce è il servizio: gli si lascia il tempo di finire la frase e di dirlo */
+  if(CAP&&!dalNativo&&playing&&Date.now()<sleepAt+60000)return false;
+  if(!CAP&&playing&&(tPausa||speechSynthesis.speaking||speechSynthesis.pending||Date.now()-setIndex._lastT<3000)&&Date.now()<sleepAt+45000)return false;
   const ferma=!CAP&&playing;
-  sleepAt=0; sleepChip();
+  timerFatto(ferma||dalNativo);
   if(ferma){setPlaying(false);stopSpeech();}
-  if(ferma||dalNativo)toast("Timer: lettura in pausa. Buonanotte!");
+  return true;
+}
+/* web: la frase i si è appena sentita tutta. true = il timer ha fermato la lettura lì */
+function timerFerma(i){
+  if(i+1>=sents.length)return false; // è finito il libro
+  const min=sleepAt&&Date.now()>=sleepAt&&(!/^(?:taglio|virgola)$/.test(tipoPausa(sents[i].t,sents[i],sents[i+1]))||Date.now()>sleepAt+30000); // un periodo spezzato si finisce
+  if(!min&&!(sleepCap&&fineCapitoloA(i)))return false;
+  setIndex(i+1,{daVoce:true});
+  timerFatto(true); setPlaying(false); stopSpeech();
   return true;
 }
 
@@ -1605,14 +1816,17 @@ function timerScaduto(dalNativo){
 const DIVISORE=2, LUNGA=240; // LUNGA = caratteri al massimo per frase consegnata alla voce
 /* abbreviazioni che non chiudono mai la frase: dopo viene sempre un nome o un numero */
 const ABBR=new Set(("sig sigg dott dr prof proff ing avv geom rag arch mons on sen cav comm gr uff rev card ten col serg magg gen mr mrs ms st "+
-  "pag pagg pp cap capp art artt nn nr vol voll fig figg tab tabb tav tavv sez par parr cfr cf vd ved es ss secc spett egr gent ill lett all").split(" "));
+  "pag pagg pp cap capp art artt nn nr vol voll fig figg tab tabb tav tavv sez par parr cfr cf vd ved es ss secc spett egr gent ill lett all "+
+  "cass civ pen sent reg prot rif cod mod temp str").split(" "));
 /* queste a volte la chiudono: basta una maiuscola dopo («…pere, ecc. Poi»)… */
-const ABBR_FINE=new Set("ecc etc feb mar apr mag giu lug ago set sett ott nov dic km kg cm mm ml min sec max seg segg sgg jr sr".split(" "));
+const ABBR_FINE=new Set("ecc etc feb mar apr mag giu lug ago set sett ott nov dic km kg cm mm ml min sec max seg segg sgg jr sr lun mer gio ven sab dom".split(" "));
 /* …e queste solo se la maiuscola è di una parola che di solito comincia una frase */
 const ABBR_FORSE=new Set("ed ediz trad cit op loc ca tel cell int ibid".split(" "));
 const INIZI=new Set(("il lo la i gli le un uno una poi ma e ed o se quando mentre dopo prima non era erano si ci mi ti vi fu furono da dal dalla di del della in nel nella nei "+
   "con per tra fra su sul sulla a al alla ai così allora questo questa questi quello quella quelli anche come dove perché tutti tutto ogni ora oggi ieri infatti inoltre però eppure "+
   "invece infine quindi ecco forse lui lei loro noi voi io tu egli ella essi che chi cosa qui nessuno niente ha hanno è").split(" "));
+const VERBO=/^(?!Nicc?olò)\p{Lu}\p{Ll}*(?:[òì]|[aei]rono)$/u; // «Morì», «Fondarono»: comincia un'altra frase
+const ARTE=/(?:^|[^a-zà-ú])(?:pop|street|body|land|op|video|fan|pixel|digital|conceptual)[ -]$/i; // la pop art non è un articolo
 const CIFRE_ROMANE=/^(?=[IVXLCDM])M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$/;
 /* la parola prima del punto è un'abbreviazione? "prima" finisce SENZA il punto; "dopo" è ciò che segue */
 function endsWithAbbrev(prima,dopo){
@@ -1626,10 +1840,13 @@ function endsWithAbbrev(prima,dopo){
   const alta=/^\p{Lu}/u.test(p), lp=p.toLowerCase();
   const inizia=alta&&(INIZI.has(lp)||/^(?:l|un|all|nell|sull|dall|quell|quest|c|com|dov|cos|s|m|t|v)['’]$/.test(lp));
   if(/^[ad]$/.test(w)&&/^C\./.test(dopo))return true; // 44 a. C.
-  if(ABBR.has(lw))return true;
+  if(lw==="art"&&ARTE.test(testa))return false;
+  if(ABBR.has(lw)||(lw==="al"&&/(?:^|\s)et\s+$/i.test(testa)))return true;
   if(ABBR_FINE.has(lw))return !alta||(lw==="sec"&&CIFRE_ROMANE.test(p));
   if(ABBR_FORSE.has(lw))return !inizia;
-  if(/^(?:\p{L}\.)+\p{L}{1,2}$/u.test(w))return !inizia;      // S.p.A.  a.C.  U.S.A.
+  /* S.p.A.  a.C.  U.S.A.  d.lgs. — dopo a.C. un verbo («Nacque nel 100 a.C. Morì…») apre una frase, un nome no */
+  if(/^(?:\p{L}\.)+\p{L}{1,3}$/u.test(w))return !inizia&&!(/^[ad]\.C$/.test(w)&&VERBO.test(p));
+  if(w==="C"&&/(?:^|\s)[ad]\.\s*$/.test(testa))return !inizia&&!VERBO.test(p);  // 44 a. C.
   if(/^\p{Lu}$/u.test(w))                                    // iniziale puntata: M. Bianchi, G. Di Vittorio, J. R. R. Tolkien
     return !inizia||/^(?:d[aei]l?|dalla|della|l[aoie])$/.test(lp)||/^["«“(]*\p{Lu}\./u.test(dopo);
   if(/^[b-df-hj-np-tv-z]$/.test(w))return !(alta&&/\d\s*$/.test(testa)); // n. p. v. sì; «lo è.» no; «alto 5 m. Poi» no
@@ -1865,12 +2082,28 @@ function segCorrente(){
   if(!segOra)segOra={n:sents.length,p:sents.map(s=>s.p),o:sents.map(s=>s.o)};
   return segOra;
 }
+/* Numero e àncora vanno insieme: un numero senza la SUA àncora sembrerebbe scritto dalla
+   18.07.33 e finirebbe altrove. A memoria piena si buttano prima le miniature, poi le
+   lettere dell'àncora; se non basta resta il segnalibro di prima, intero. */
+function scriviSegno(key,i,a){
+  const kp="lettore:pos:"+key, ka="lettore:anc:"+key;
+  let pos=null,anc=null; try{pos=localStorage.getItem(kp);anc=localStorage.getItem(ka);}catch(e){}
+  const scrivi=x=>{localStorage.setItem(ka,JSON.stringify(x));localStorage.setItem(kp,String(i));};
+  try{scrivi(a);return true;}catch(e){}
+  try{
+    const l=recenti(); if(l.some(r=>r.cover))saveRecenti(l.map(r=>({...r,cover:null})));
+    scrivi(a); return true;
+  }catch(e){}
+  try{scrivi({...a,s:""});return true;}catch(e){}
+  try{ // niente da fare: si rimette tutto com'era
+    if(anc!==null)localStorage.setItem(ka,anc); else localStorage.removeItem(ka);
+    if(pos!==null)localStorage.setItem(kp,pos);
+  }catch(e){}
+  return false;
+}
 function salvaSegnalibro(){
   const s=sents[idx];
-  try{
-    localStorage.setItem("lettore:pos:"+book.key,String(idx));
-    localStorage.setItem("lettore:anc:"+book.key,JSON.stringify({v:DIVISORE,i:idx,n:sents.length,p:s.p,o:s.o,s:frammento(book.pars,s.p,s.o)}));
-  }catch(e){}
+  scriviSegno(book.key,idx,{v:DIVISORE,i:idx,n:sents.length,p:s.p,o:s.o,s:frammento(book.pars,s.p,s.o),q:Date.now()});
 }
 /* null se l'àncora manca o è superata: se il numero non è più il suo, nel
    frattempo ha letto una versione vecchia dell'app, che àncore non ne scrive */
@@ -1975,11 +2208,7 @@ async function segnaAltro(key,i){
   const a=leggiAncora(key), n=q.seg.n;
   if(a&&(q.raw?trova(a,q.raw,q.seg,q.stesse&&a.p>=0):a.n===n?a.i:-1)===i)return false; // è già lì, e il nostro è più preciso
   const p=q.raw?q.seg.p[i]:-1, o=q.raw?q.seg.o[i]:0;
-  try{
-    localStorage.setItem("lettore:pos:"+key,String(i));
-    localStorage.setItem("lettore:anc:"+key,JSON.stringify({v:q.v,i,n,p:q.stesse?p:-1,o,s:q.raw?frammento(q.raw,p,o):""}));
-  }catch(e){return false;}
-  return true;
+  return scriviSegno(key,i,{v:q.v,i,n,p:q.stesse?p:-1,o,s:q.raw?frammento(q.raw,p,o):""});
 }
 
 /* ============================== extraction ============================== */
@@ -2203,24 +2432,25 @@ function pdfRighe(runs,b){
       if(Math.abs(r.h-h)<h*.1&&n>nY){nY=n;y=r.y;}
     }
     let text="",prev=null,nota=null,voce=false; const rich=[];
-    for(const r of L.runs){
-      const s=r.str.trim(), gap=prev?r.x-(prev.x+prev.w):0;
+    for(let k=0;k<L.runs.length;k++){
+      const r=L.runs[k], s=r.str.trim(), gap=prev?r.x-(prev.x+prev.w):0;
       const spazio=prev&&(gap>Math.max(1,prev.h*.16)||(r.sp&&gap>prev.h*.04));
       prev=r;
-      if(r.h<h*.8&&r.y-y>h*.12&&PDF_RICH.test(s)){
-        /* m², 10³ restano; "vuota.¹²" e "1945¹²" perdono il richiamo */
+      if(r.h<h*.8&&r.y-y>h*.12&&(PDF_RICH.test(s)||/^[-−–]\d{1,2}$/.test(s))&&!numeratore(s,L.runs[k+1]&&L.runs[k+1].str)){
+        /* m², 10³ e 2¹⁰ restano, in apice; "vuota.¹²", "1945¹²" e "12.500¹²" perdono il richiamo */
         const base=text.trimEnd();
         if(!base){nota=s.replace(/[()\[\]]/g,"");continue;}
-        if(!(/\d$/.test(base)&&!/(?:^|\D)(?:1\d|20)\d\d$/.test(base))&&!/(?:^|[^A-Za-zÀ-ÿ])[kcdm]?m$/.test(base)){
+        if(!/(?:^|[^\d.,])(?:[2-9]|100?)$|(?:^|[^A-Za-zÀ-ÿ])[kcdm]?m$|m\/s$/.test(base)){
           rich.push(...s.replace(/[()\[\]]/g,"").split(/\s?[,–-]\s?/)); if(spazio&&!text.endsWith(" "))text+=" "; continue;
         }
+        if(/^[-−–]?\d{1,2}$/.test(s)){text=base+inApice(s.replace("–","-")); continue;}
       }
       if(spazio&&!text.endsWith(" ")&&!r.str.startsWith(" "))text+=" ";
       if(gap>r.h*1.5&&/^\d{1,4}$/.test(s)&&r===L.runs[L.runs.length-1])voce=true;
       text+=r.str;
     }
-    text=despazia(pdfPulisci(text)).replace(/\s+/g," ").trim();
-    if(/[¹²³⁰⁴-⁹]/.test(text))text=text.replace(/([A-Za-zÀ-ÿ.,;:!?»”’)])[¹²³⁰⁴-⁹]+(?=[\s.,;:!?»”’)]|$)/g,(m,p,i,t)=>/(?:^|[^A-Za-zÀ-ÿ])[kcdm]?m$/.test(t.slice(0,i+1))?m:p);
+    text=spaziUniti(despazia(pdfPulisci(text)));
+    if(/[¹²³⁰⁴-⁹]/.test(text))text=text.replace(/([A-Za-zÀ-ÿ.,;:!?»”’)])[¹²³⁰⁴-⁹]+(?=[\s.,;:!?»”’)]|$)/g,(m,p,i,t)=>/(?:^|[^A-Za-zÀ-ÿ])[kcdm]?m$|m\/s$/.test(t.slice(0,i+1))?m:p);
     /* i puntini di guida degli indici: "Capitolo primo ........ 12" */
     if(/[.·…_]\s*\d{1,4}$/.test(text)&&/(?:\s?[.·…_]){4,}\s*\d{1,4}$/.test(text)){voce=true;text=text.replace(/(?:\s?[.·…_]){4,}\s*(\d{1,4})$/," $1");}
     if(!text)continue;
@@ -2519,7 +2749,7 @@ function pdfCapoversi(pages,med,noto){
         else if(head)rompi=nuovo||prev.y-l.y>Math.max(prev.h,l.h)*Math.max(1.85,g.passo/med*1.3);
         else if(nuovo){ // pagina o colonna nuova
           if(chiusa)rompi=PDF_PUNTO.test(t)||(minusc?false:rientra||(battuta&&!aRientri)||(g.n<2&&!pdfChiusa(t))
-              ||(prev.g.giust?(prev.des||prev.g.des)-prev.e>med*.15:pdfForzato(prev.g,prev,l,aRientri?med:med*.4))||Math.abs(prev.h-l.h)>med*.1);
+              ||(prev.g.giust?(prev.des||prev.g.des)-prev.e>med*.15:pdfForzato(prev.g,prev,l,aRientri?med:med*.4))||Math.abs(prev.h-l.h)>med*.1||(l.fz&&l.f!==prev.f&&l.x<=g.sin+med*.6)); // una data in corsivo apre comunque
           else rompi=(rientra&&!minusc)||(prev.voce&&l.voce)||PDF_PUNTO.test(t);
         }else{
           const passo=l.h<med*.9?g.passo*l.h/med:g.passo, dy=prev.y-l.y;
@@ -2651,16 +2881,25 @@ function pulisciTesto(s){
       .replace(/([.,;:!?…»”"')\]]|[A-Za-zÀ-ÿ]{3})[¹²³⁰⁴-⁹]+/g,"$1");
     if(/[\u0300-\u036F]/.test(s))s=s.normalize("NFC"); // "e" + accento separato = "è"
   }
-  return s.replace(/(\d)[\u00a0\u2009\u202f](?=\d{3}(?!\d))|\s+/g,(m,d)=>d?d+"\u00a0":" ").trim();
+  return spaziUniti(s);
 }
+/* un solo spazio ovunque, ma quello fisso delle migliaia (20 000) resta: alla voce dice che è un numero solo */
+function spaziUniti(s){return s.replace(/(\d)[\u00a0\u2009\u202f](?=\d{3}(?!\d))|\s+/g,(m,d)=>d?d+"\u00a0":" ").trim();}
 /* L'aspetto di un richiamo di nota: 12, [3], (4), *, †, 1,2; con le lettere
    (a, iv, nota 3) solo se il libro lo dichiara o lo collega come nota. */
 const RICHIAMO=/^[\[({]?\s*(?:\d{1,4}(?:\s*[,;–-]\s*\d{1,4})*|[*†‡§¶]{1,4}|[¹²³⁰⁴-⁹]+)\s*[\])}]?\.?$/;
 const RICHIAMO_LARGO=/^[\[({]?\s*(?:\d{1,4}(?:\s*[,;–-]\s*\d{1,4})*|[*†‡§¶]{1,4}|[¹²³⁰⁴-⁹]+|[ivxlc]{1,7}|[a-z]|n(?:ota|\.)?\s*\d{1,4})\s*[\])}]?\.?$/i;
-/* Cifre in apice che NON sono una nota: m², km³, x², 10⁶. */
+/* Cifre in apice che NON sono una nota: m², km³, x², 10⁶, 2¹⁰. */
 function esponente(t,prec){
-  return /^[-−]?\d{1,2}$/.test(t)&&/(?:^|[^\wÀ-ÿ])(?:[kcdmh]?m|mc|[b-df-hj-np-zA-Z]|10)$/.test(prec);
+  return /^[-−]?\d{1,2}$/.test(t)&&/(?:^|[^\wÀ-ÿ])(?:[kcdmh]?m|mc|[b-df-hj-np-zA-Z]|10)$|(?:^|[^\w.,À-ÿ])[2-9]$/.test(prec);
 }
+/* 1<sup>o</sup> = 1º, XX<sup>o</sup> = XXº, n<sup>o</sup> = n°; null = non è un ordinale */
+function ordinaleInApice(t,prec){
+  if(t==="o"&&/(?:^|[^A-Za-zÀ-ÿ])[nN]$/.test(prec))return "°";
+  return /^[oa]$/.test(t)&&/\d$|(?:^|[^A-Za-zÀ-ÿ])[IVXLC]+$/.test(prec)?(t==="o"?"º":"ª"):null;
+}
+/* 1/2 composto in piccolo: il numeratore in apice, poi la barra. Non è un richiamo di nota */
+const numeratore=(t,dopo)=>/^\d{1,2}$/.test(t)&&/^\s*[\/⁄]/.test(dopo||"");
 function inApice(t){return t.replace(/\d/g,c=>"⁰¹²³⁴⁵⁶⁷⁸⁹"[c]).replace(/[-−]/,"⁻");}
 /* Dopo un richiamo tolto: niente spazio orfano prima della punteggiatura, e
    uno spazio se il richiamo era l'unica cosa fra due frasi. */
@@ -2791,8 +3030,8 @@ async function extractDocx(arrayBuffer){
             if(va&&val(va)==="superscript"){
               const t=perNome(c,"t").map(x=>x.textContent).join("").trim();
               if(esponente(t,buf)){metti(inApice(t),0);continue;}
-              if(/^[oa]$/.test(t)&&/\d$/.test(buf)){metti(t==="o"?"º":"ª",0);continue;}
-              if(RICHIAMO.test(t)){tolto=true;continue;}
+              const ord=ordinaleInApice(t,buf); if(ord){metti(ord,0);continue;}
+              if(RICHIAMO.test(t)&&!numeratore(t,c.nextElementSibling&&c.nextElementSibling.textContent)){tolto=true;continue;}
             }
             giu(c,{sz:taglia(rpr)||(rst&&rst.sz)||st.sz},disegno);
           }else if(disegno)giu(c,run,true);
@@ -3210,13 +3449,15 @@ function visitatore(opz){
       if(!href.includes("#"))return false;
       const su=apice||perNome(el,"sup").some(s=>s.textContent.trim()===t);
       if(su&&RICHIAMO_LARGO.test(t))return segna();
+      /* «Vedi l'equazione (3)», «Rossi (1998)»: rimandi da leggere, non note */
+      if(/^\(/.test(t)&&(/^\(\d{4}/.test(t)||/(?:^|[^A-Za-zÀ-ÿ])(?:equazion[ei]|eq\.|formul[ae]|figur[ae]|figg?\.|tabell[ae]|tab\.|not[ae]|punt[oi]|capitol[oi]|capp?\.|paragraf[oi]|sezion[ei]|esemp[io]+|teorema|relazion[ei]|vers[oi]|numer[oi]|n\.|vedi|v\.)\s*$/i.test(buf)))return false;
       return RICHIAMO.test(t)&&(/^[\[({*†‡]/.test(t)?/\S/.test(buf):/[A-Za-zÀ-ÿ.,;:!?…»”)\]]$|\S\s*\[$/.test(buf))?segna():false;
     }
     if(!apice)return false;
-    if(/^\d{1,2}$/.test(t)&&el.nextSibling&&/^\s*[\/⁄]/.test(el.nextSibling.textContent))return false; // 1/2 composto in piccolo
+    if(numeratore(t,el.nextSibling&&el.nextSibling.textContent))return false;
     if(href.includes("#")&&RICHIAMO_LARGO.test(t))return segna();
     if(esponente(t,buf)){metti(inApice(t));return true;}
-    if(/^[oa]$/.test(t)&&/\d$/.test(buf)){metti(t==="o"?"º":"ª");return true;} // 1<sup>o</sup> = primo
+    const ord=ordinaleInApice(t,buf); if(ord){metti(ord);return true;}
     return RICHIAMO.test(t);
   };
   /* corpo di una nota: dichiarato, oppure meta di un richiamo già incontrato */
@@ -3804,9 +4045,31 @@ function saveRecenti(l){
 /* porta (o aggiorna) il libro in cima all'elenco dei recenti; se non c'è più posto
    esce il più vecchio, ma lo si DICE e il suo segnalibro resta (la chiave è nome +
    dimensione del file: riaprendolo si riprende da lì) */
+const MINI=25000; // caratteri al massimo per una miniatura dello scaffale: 60 libri stanno larghi nella memoria
+async function miniatura(src){
+  for(const [w,h,q] of [[240,360,.7],[240,360,.5],[200,300,.45],[160,240,.4],[120,180,.4]]){
+    const m=await rasterizza(src,w,h,"image/jpeg",q);
+    if(!m||m.length<=MINI)return m;
+  }
+  return null;
+}
+async function alleggerisci(key,src){ // la copertina intera resta col libro
+  const m=await miniatura(src), l=recenti(), r=l.find(x=>x.key===key);
+  if(m&&r){r.cover=m;saveRecenti(l);renderRecenti();}
+  return m;
+}
+/* gli scaffali salvati dalle versioni di prima hanno ancora le copertine intere */
+async function alleggerisciTutte(){for(const r of recenti())if(r.cover&&r.cover.length>MINI)await alleggerisci(r.key,r.cover);}
+function copertinaPiccola(b){
+  const c=b.cover;
+  if(!c||c.length<=MINI)return c||null;
+  if(b.mini&&b.miniDi===c.length)return b.mini;
+  alleggerisci(b.key,c).then(m=>{if(m&&b.cover===c){b.mini=m;b.miniDi=c.length;}});
+  return c;
+}
 function touchRecenti(b,frasi){
   const l=recenti().filter(r=>r.key!==b.key);
-  l.unshift({key:b.key,name:b.name,numPages:b.numPages||0,frasi:frasi||0,quando:Date.now(),cover:b.cover||null});
+  l.unshift({key:b.key,name:b.name,numPages:b.numPages||0,frasi:frasi||0,quando:Date.now(),cover:copertinaPiccola(b)});
   const via=l.splice(Math.max(maxLibri,recenti().length));
   via.forEach(d=>{idbReq("readwrite",st=>st.delete(d.key)).catch(()=>{});});
   saveRecenti(l); renderRecenti(); misuraSpazio();
@@ -3830,13 +4093,18 @@ async function cachedBook(){ /* il libro più recente; migra la vecchia cache a 
         saveRecenti(l);
       }
     }
-    const l=recenti();
+    const l=recenti().filter(r=>!r.senza);
     if(!l.length)return null;
     return await idbReq("readonly",st=>st.get(l[0].key))||null;
   }catch(e){return null;}
 }
 async function apriRecente(key){
   if(book&&key===book.key&&sents.length){$("resumeBtn").click();return;} // è già aperto: si torna lì
+  const r0=recenti().find(r=>r.key===key);
+  if(r0&&r0.senza){ // viene da una copia di sicurezza: c'è il segnalibro ma non il testo
+    toast("Il testo di «"+pulisciNome(r0.name)+"» non è su questo dispositivo: scegli il suo file e riprendi da dove eri.",10000,{testo:"Scegli il file",fn:()=>fileInput.click()});
+    return;
+  }
   let b=null;
   const mia=++apertura;
   try{b=await idbReq("readonly",st=>st.get(key));}
@@ -3874,10 +4142,12 @@ function renderRecenti(){
     const parti=[];
     if(r.frasi)parti.push(pct+"%");
     if(r.numPages)parti.push(r.numPages+" pag.");
+    if(r.senza)parti.push("da riaprire dal file");
     const nome=pulisciNome(r.name);
     const d=document.createElement("div");
     d.className="rec"; d.setAttribute("role","listitem");
     if(book&&r.key===book.key)d.classList.add("aperto");
+    if(r.senza)d.classList.add("senza");
     d.innerHTML='<button class="rapre" type="button"></button><button class="rdel" type="button"><span aria-hidden="true">✕</span></button>'+
                 '<div class="rsc"><div class="rlibro"><div class="rpag"></div><img alt=""></div></div>'+
                 '<div class="rtit"></div><div class="rsub"></div>'+
@@ -3907,7 +4177,7 @@ function renderRecenti(){
         const l2=recenti().filter(x=>x.key!==r.key);
         if(voce)l2.splice(Math.max(0,Math.min(dove,l2.length)),0,voce);
         saveRecenti(l2);
-        try{
+        if(posNuda(r.key)===null)try{ // se intanto si è letto ancora, vale il segnalibro nuovo
           if(posVecchia!==null)localStorage.setItem("lettore:pos:"+r.key,posVecchia);
           if(ancVecchia!==null)localStorage.setItem("lettore:anc:"+r.key,ancVecchia);
         }catch(e){}
@@ -4284,6 +4554,7 @@ async function openBook(b,{announce,daNativo:dalServizio,daFile,nativa=-1}={anno
     return false;
   }
   showState("reader");
+  if(sleepCap&&!capitoli.length)setSleep(0,true); // «Fine del capitolo» in un libro che non ne ha
   if("mediaSession" in navigator){
     try{navigator.mediaSession.metadata=new MediaMetadata({
       title:book.name,artist:"Lettore",album:"Lettura ad alta voce",
@@ -4349,6 +4620,7 @@ async function handleFile(file){
     toast("Il vecchio formato .doc non è supportato: salvalo come .docx o PDF e riprova.",5500);
     return;
   }
+  if(ext==="json"){await ripristinaCopia(file);return;}
   /* i formati che non sappiamo aprire si dicono SUBITO, senza fermare la lettura in corso */
   if(ext==="mobi"||ext==="azw"||ext==="azw3"){
     toast("I formati Kindle (MOBI/AZW) sono chiusi: convertili in EPUB con Calibre (gratuito) e riprova.",7000);
@@ -4418,6 +4690,8 @@ async function handleFile(file){
 /* ============================== position ============================== */
 function setIndex(i,opts){
   i=Math.max(0,Math.min(i,sents.length-1));
+  if(i<sents.length-1)finito=""; // si è tornati indietro: il libro non è più «finito»
+  if(salto)scordaSalto(i);
   if(karaoke.i>=0&&karaoke.i!==i)ripristinaParola();
   if(spans[idx])spans[idx].classList.remove("cur");
   idx=i;
@@ -4483,10 +4757,14 @@ function barAggiorna(i){
    Se il titolo del libro non porta già un numero ("Il ritorno"), davanti va
    "Cap. N ·" così si sa anche a che punto dell'indice si è arrivati. */
 function capAggiorna(){
+  if(segAperti())segQui();
+  $("capNav").classList.toggle("no",!capitoli.length);
   if(!capitoli.length){capRiga.style.display="none";return;}
   let k=-1,lo=0,hi=capitoli.length-1;
   while(lo<=hi){const m=(lo+hi)>>1;if(capitoli[m].i<=idx){k=m;lo=m+1;}else hi=m-1;}
   capRiga.style.display="flex";
+  $("capPrec").setAttribute("aria-disabled",String(idx===0));
+  $("capSucc").setAttribute("aria-disabled",String(k===capitoli.length-1));
   if(k<0){
     capLbl.textContent="Inizio · "+capitoli.length+(capitoli.length===1?" capitolo":" capitoli");
     capRiga.setAttribute("aria-label",capLbl.textContent+". Apri l'indice"); return;
@@ -4601,6 +4879,7 @@ function versioneVoce(){
 }
 let consegnata=""; // chiave e versione dell'ultimo libro consegnato in questa sessione
 function consegnaLibro(suo){
+  const dolce=avviaDolce; avviaDolce=false;
   const L=CAP.LetturaService, da=idx, versione=versioneVoce(), mio=consegnaLibro._n=(consegnaLibro._n||0)+1;
   const sigla=(book?book.key:"")+"\u0001"+versione;
   const manda=()=>{
@@ -4617,6 +4896,8 @@ function consegnaLibro(suo){
       chiave:book?book.key:"", versione,
       /* l'indice del libro finisce nel catalogo di Android Auto */
       capitoli:capitoli.map(c=>({i:c.i,t:c.t,p:c.page||0})),
+      /* dolce = ▶ dell'utente: dopo una pausa lunga riparte una frase prima, mai oltre l'inizio del capoverso */
+      dolce, capoversi:iniziCapoversi(),
       /* la copertina diventa l'album art su Auto, orologio e notifica */
       copertina:(book&&book.cover&&book.cover.startsWith("data:image"))?book.cover:""
     }).catch(()=>{});
@@ -4625,7 +4906,7 @@ function consegnaLibro(suo){
   if(!book||suo!==book.key||consegnata!==sigla||ponteVero()||typeof L.riprendi!=="function"){manda();return;}
   /* nel frattempo può essere arrivato ⏸ o un altro ▶: quella risposta non vale più */
   const vale=()=>mio===consegnaLibro._n&&playing&&book&&sigla.startsWith(book.key+"\u0001");
-  L.riprendi({chiave:book.key,versione,a:da,rate:rate})
+  L.riprendi({chiave:book.key,versione,a:da,rate:rate,dolce})
     .then(r=>{if(vale()&&!(r&&r.serve===false))manda();},()=>{if(vale())manda();});
 }
 /* ▶ da fermo, dalla frase i. Nell'APK basta la consegna: un salto subito dopo
@@ -4638,6 +4919,7 @@ function avvia(i){
   }else{setPlaying(true);speak(i);}
 }
 function setPlaying(on){
+  const leggeva=playing;
   playing=on; updatePlayBtn();
   if(on){fermaProva(); errStreak=killStreak=0;}
   setPlaying._quando=Date.now(); // le risposte di stato più vecchie di questo tocco non contano
@@ -4650,6 +4932,7 @@ function setPlaying(on){
         consegnaLibro(suo);
         /* se il timer 🌙 era già impostato, ricordalo al servizio appena (ri)nato */
         if(sleepAt>Date.now())CAP.LetturaService.timer({minuti:(sleepAt-Date.now())/60000}).catch(()=>{});
+        else if(sleepCap)CAP.LetturaService.timer({minuti:0,fineCapitolo:true}).catch(()=>{});
       }else{
         /* SEMPRE: il servizio può star leggendo anche senza un play partito da
            qui (avviato da Android Auto, o Activity ricreata). A servizio spento
@@ -4658,7 +4941,7 @@ function setPlaying(on){
       }
     }catch(e){}
   }else if(on){requestWake(); holdTtsLock(); silent.play().catch(()=>{}); startAc();}
-  else{releaseWake(); dropTtsLock(); silent.pause(); stopAc();}
+  else{releaseWake(); dropTtsLock(); silent.pause(); stopAc(); if(leggeva)segnaFermo();}
   if("mediaSession" in navigator)navigator.mediaSession.playbackState=on?"playing":"paused";
 }
 if("mediaSession" in navigator){
@@ -4796,6 +5079,7 @@ const rxPrima=/(^|[^A-Za-zÀ-ÿ])((?:capitol[oi]|capp?\.|volum[ei]|voll?\.|sezio
 const rxDopo=/(^|[^A-Za-zÀ-ÿ])([IVXLC]+)(?:(\s*[-–]\s*|\s+(?:e|o|ed|al|a)\s+(?:il\s+|al\s+|nel\s+)?)([IVXLC]+))?(\s+(?:secol[oi]|sec\.|millenni[oi]?|reich|canto|concilio|congresso|guerr[ae]|edizione|dinastia|legislatura|repubblica|legione|armata|internazionale|crociata|divisione|circoscrizione|olimpiade|secolo)(?![a-zà-ÿ]))/gi;
 const romVale=r=>r===r.toUpperCase()&&CIFRE_ROMANE.test(r);
 function romani(s){
+  s=s.replace(/(^|[^A-Za-zÀ-ÿ])([IVX][IVXLC]*)\s?([°ºª])(?![A-Za-zÀ-ÿ0-9])/g,(m,p,r,o,off,str)=>romVale(r)?p+ph(ordinale(daRomano(r),o==="ª"||/^\s+(?:guerr|ediz|dinast|legis|repub|legion|armata|crociat|divis|class|olimp)/i.test(str.slice(off+m.length))),m.slice(p.length)):m); // XX°
   s=s.replace(rxDopo,(m,p,r1,leg,r2,nome)=>{
     if(r1==="I"&&!r2&&/(?:secoli|millenni)$/i.test(nome))return m;
     if(!romVale(r1)||(r2&&!romVale(r2)))return m;
@@ -4828,9 +5112,16 @@ const numPrima=p=>/[\d\uE000-\uF8FF][°º]?\s*$/.test(p);
 const titolo=(tronco,pieno)=>d=>conNome(d)?tronco:pieno;
 const seNum=x=>d=>conNum(d)?x:null, seNome=x=>d=>conNome(d)?x:null;
 const mese=(x,certo)=>(d,p)=>/^\s*(?:\d{4}(?!\d)|['’]\d)/.test(d)||(/\d[°º]?\s*$|[\uE000-\uF8FF]\s*$/.test(p)&&(certo||/^\s*(?:$|[,;)])/.test(d)))?x:null; // "set.", "mar." sono anche parole
-const SANTE=/^\s*(?:Maria|Lucia|Chiara|Rita|Caterina|Teresa|Croce|Monica|Cecilia|Barbara|Giulia|Marta|Margherita|Rosalia|Sofia|Severa|Marinella|Bernadette|Brigida|Francesca)\b/;
-const SANTI=/^\s*(?:Francesco|Pietro|Paolo|Giovanni|Giuseppe|Marco|Luca|Matteo|Martino|Michele|Lorenzo|Gennaro|Nicola|Siro|Carlo|Vincenzo|Benedetto|Donato|Vito|Giorgio|Rocco|Remo|Valentino|Bernardo|Domenico|Filippo|Giacomo|Silvestro|Pio|Marino|Daniele|Gimignano|Babila|Patrizio)\b/;
-const rxSantv=/(^|[^A-Za-zÀ-ÿ.])(S\.\s*)(?=(?:Antonio|Ambrogio|Agostino|Andrea|Anna|Agata|Elena|Agnese|Angelo|Eustorgio|Orsola|Apollonia|Elia|Ilario)(?![a-zà-ÿ]))/g;
+const SANTE=/^\s*(?:Maria|Lucia|Chiara|Rita|Caterina|Teresa|Croce|Monica|Cecilia|Barbara|Giulia|Marta|Margherita|Rosalia|Sofia|Severa|Marinella|Bernadette|Brigida|Francesca|Rosa|Sabina|Susanna|Giustina|Cristina|Eufemia|Veronica|Prassede|Liberata|Sede|Messa|Pasqua)\b/;
+const SANTI=/^\s*(?:Francesco|Pietro|Paolo|Giovanni|Giuseppe|Marco|Luca|Matteo|Martino|Michele|Lorenzo|Gennaro|Nicola|Siro|Carlo|Vincenzo|Benedetto|Donato|Vito|Giorgio|Rocco|Remo|Valentino|Bernardo|Domenico|Filippo|Giacomo|Silvestro|Pio|Marino|Daniele|Gimignano|Babila|Patrizio|Tommaso|Gregorio|Gerolamo|Girolamo|Giuliano|Bonaventura|Lazzaro|Don[àa]|Zeno|Zenone|Bartolomeo|Biagio|Sebastiano|Severino|Raffaele|Gabriele|Simone|Cristoforo|Clemente|Casciano|Miniato|Felice|Vitale|Fermo|Mauro|Leonardo|Luigi|Colombano|Salvatore|Bernardino|Damiano|Basilio|Cipriano)(?![a-zà-ÿ])/;
+const rxSanti=/(^|[^A-Za-zÀ-ÿ.])(S[Ss]\.\s*)(?=(?:(Trinità|Annunziata|Vergine|Concezione|Assunta)|(Sacramento|Crocifisso|Salvatore|Redentore|Rosario)|Pietro|Cosma|Giovanni|Nazaro|Filippo|Simone|Vito|Gervasio|Faustino|Giacomo|Vincenzo|Apostoli|Martiri)(?![a-zà-ÿ]))/g; // SS. Pietro e Paolo, la SS. Trinità
+/* spazio perso dopo il titolo: «Il dott.Rossi» */
+const rxAttaccate=/(^|[^A-Za-zÀ-ÿ0-9.])((?:[Ss]ig|[Dd]ott|[Dd]r|[Pp]rof|[Ii]ng|[Aa]vv)\.)(?=[A-ZÀ-Þ][a-zà-ÿ])/g;
+const rxSantv=/(^|[^A-Za-zÀ-ÿ.])(S\.\s*)(?=(?:Antonio|Ambrogio|Agostino|Andrea|Anna|Agata|Elena|Agnese|Angelo|Eustorgio|Orsola|Apollonia|Elia|Ilario|Ignazio|Isidoro|Eusebio|Emidio|Erasmo|Egidio|Onofrio|Ubaldo|Alessandro|Alessio|Alfonso|Antonino|Apollinare|Eligio)(?![a-zà-ÿ]))/g;
+/* «art. 2043 c.c.», ma non «500 c.c.» di cilindrata */
+const inLegge=x=>(d,p)=>/\bart(?:t?\.|icol[oi])\s*\d[\d\s,e]*(?:[-\s]?(?:bis|ter|quater|quinquies))?(?:,?\s*comma\s+\d+)?,?\s*$/i.test(p)?x:null;
+const seCodice=x=>d=>conNum(d)||/^\s*(?:n\.|n°|UE\b|CE\b|[A-Z]{1,4}[-\s]?[\d\uE000-\uF8FF])/.test(d)?x:null;
+const nelGiorno=x=>(d,p)=>/^\s*(?:[\d\uE000-\uF8FF]|al\b|e\b|chius|apert|[-–,;)])/.test(d)||(/^\s*$/.test(d)&&/(?:^|[\s.])(?:al|dal|e)\s$/.test(p))?x:null;
 const ABBREV={
   "sig.":titolo("signor","signore"),"sigg.":"signori","sig.ra":"signora","sig.na":"signorina","sig.ri":"signori",
   "dott.":titolo("dottor","dottore"),"dott.ssa":"dottoressa","dr.":titolo("dottor","dottore"),"dr.ssa":"dottoressa","dott.ri":"dottori",
@@ -4841,7 +5132,7 @@ const ABBREV={
   "gen.":(d,p)=>mese("gennaio",1)(d,p)||(conNome(d)?"generale":null),"mar.":(d,p)=>mese("marzo")(d,p)||(conNome(d)?"maresciallo":null),
   "mr.":"mister","mrs.":"missis","egr.":"egregio","spett.":"spettabile","gent.":"gentile","gent.mo":"gentilissimo","gent.ma":"gentilissima","jr.":"junior",
   "cap.":(d,p)=>conNum(d)?"capitolo":conNome(d)&&!/^[A-ZÀ-Þ]{2}/.test(d.trim())?"capitano":"capitolo","capp.":"capitoli",
-  "pag.":"pagina","pagg.":"pagine","pp.":seNum("pagine"),"p.":seNum("pagina"),"art.":"articolo","artt.":"articoli","co.":seNum("comma"),
+  "pag.":"pagina","pagg.":"pagine","pp.":seNum("pagine"),"p.":seNum("pagina"),"art.":(d,p)=>ARTE.test(p)?null:"articolo","artt.":"articoli","co.":seNum("comma"),
   "fig.":"figura","figg.":"figure","tab.":"tabella","tabb.":"tabelle","tav.":"tavola","tavv.":"tavole","vol.":"volume","voll.":"volumi","sez.":"sezione","par.":seNum("paragrafo"),
   "n.":seNum("numero"),"nr.":seNum("numero"),"num.":seNum("numero"),"n°":"numero","n.°":"numero","nn.":seNum("numeri"),
   "ades.":"ad esempio","peres.":"per esempio","p.es.":"per esempio","es.":"esempio","cfr.":"confronta","cfr":"confronta","cf.":"confronta","vd.":"vedi","ved.":"vedi",
@@ -4852,16 +5143,23 @@ const ABBREV={
   "s.p.a.":"esse pi a","spa":(d,p,a)=>a==="SpA"||a==="Spa"&&/[A-ZÀ-Þa-z]\s$/.test(p)?"esse pi a":null,"s.r.l.":"esse erre elle","srl":"esse erre elle","s.n.c.":"esse enne ci","s.a.s.":"sas",
   "tel.":"telefono","cell.":"cellulare","ed.":(d,p)=>/[°ºª\uE000-\uF8FF]\s*$/.test(p)?"edizione":null,"trad.":d=>/^\s+(?:di|it)\b/.test(d)?"traduzione":null,
   "op.cit.":"opera citata","loc.cit.":"luogo citato","ibid.":"ibidem","n.b.":d=>/^\s*(?::|$)/.test(d)?"nota bene":"nota bene:","segg.":"seguenti","sgg.":"seguenti","p.iva":"partita iva","s.l.m.":"sul livello del mare",
+  "l.":d=>/^\s*(?:n\.\s*|n°\s*)?[\uE000-\uF8FF]/.test(d)&&/^\d* ?.* del /.test(segni[/[\uE000-\uF8FF]/.exec(d)[0].charCodeAt(0)-0xE000].o)?"legge":null,"d.l.":seNum("decreto legge"),
+  "c.c.":inLegge("codice civile"),"c.p.":inLegge("codice penale"),"c.p.c.":inLegge("codice di procedura civile"),"c.p.p.":inLegge("codice di procedura penale"),
+  "cass.":d=>/^\s*(?:civ|pen|sez|n\.|[\uE000-\uF8FF])/i.test(d)?"Cassazione":null,"civ.":(d,p)=>/(?:cass|cod|proc)\.\s*$/i.test(p)?"civile":null,"pen.":(d,p)=>/(?:cass|cod|proc)\.\s*$/i.test(p)?"penale":null,"cost.":(d,p)=>/corte\s*$/i.test(p)?"costituzionale":null,
+  "sent.":seCodice("sentenza"),"prot.":seCodice("protocollo"),"rif.":seCodice("riferimento"),"cod.":(d,p)=>seCodice("codice")(d)||(/^\s*(?:civ|pen|proc)\./.test(d)?"codice":null),"mod.":seCodice("modello"),"reg.":seCodice("regolamento"),"temp.":d=>/^\s*(?:max|min|media|ambiente)/.test(d)?"temperatura":null,
+  "lun.":nelGiorno("lunedì"),"mer.":nelGiorno("mercoledì"),"gio.":nelGiorno("giovedì"),"ven.":nelGiorno("venerdì"),"sab.":nelGiorno("sabato"),"dom.":nelGiorno("domenica"),
   "n.d.r.":"nota del redattore","ndr":"nota del redattore","n.d.t.":"nota del traduttore","ndt":"nota del traduttore","n.d.a.":"nota dell'autore","n.d.c.":"nota del curatore",
   "d.lgs.":"decreto legislativo","dlgs":"decreto legislativo","d.p.r.":"di pi erre","v.le":"viale","p.zza":"piazza","p.za":"piazza","c.so":"corso","f.lli":"fratelli","c/o":"presso",
   "st.":d=>/^\s*(?:Moritz|Gallen|Anton|P[öo]lten)\b/.test(d)?"sankt":conNome(d)?"saint":null,
-  "s.":d=>SANTE.test(d)?"santa":SANTI.test(d)?"san":/^\s*Stefano\b/.test(d)?"santo":null,
+  "s.":d=>SANTE.test(d)?"santa":SANTI.test(d)?"san":/^\s*(?:Stefano|Natale|Padre|Spirito|Sepolcro)\b/.test(d)?"santo":null,
   "feb.":mese("febbraio",1),"apr.":mese("aprile",1),"mag.":mese("maggio"),"giu.":mese("giugno",1),"lug.":mese("luglio",1),"ago.":mese("agosto"),"set.":mese("settembre"),"sett.":mese("settembre"),"ott.":mese("ottobre",1),"nov.":mese("novembre",1),"dic.":mese("dicembre",1),
 };
 const rxAbbr=new RegExp("(^|[^"+LT+"0-9.])("+Object.keys(ABBREV).sort((a,b)=>b.length-a.length)
   .map(k=>k==="ades."?"ad\\s+es\\.":k==="peres."?"per\\s+es\\.":k.split("").map((c,i)=>escRx(c)+(c==="."&&i<k.length-1&&!/^\.(?:ssa|ri|r?na|ra|m[oa]|zz?a|lli|l[eg]|so)/.test(k.slice(i))?"\\s?":"")).join("")).join("|")+")(?!["+LT+"])","gi");
 function abbreviazioni(s){
   if(/S\./.test(s))s=s.replace(rxSantv,(m,p,ab)=>p+ph("Sant'",ab)); // si mangia lo spazio: Sant'Antonio
+  if(/S[Ss]\./.test(s))s=s.replace(rxSanti,(m,p,ab,f,o)=>p+ph(f?"Santissima ":o?"Santissimo ":"Santi ",ab));
+  s=s.replace(rxAttaccate,(m,p,ab)=>p+ph(maiusc(ab,ABBREV[ab.toLowerCase()] instanceof Function?ABBREV[ab.toLowerCase()]("R"):ABBREV[ab.toLowerCase()])+" ",ab));
   return s.replace(rxAbbr,(m,p,ab,off,tutto)=>{
     const dopo=tutto.slice(off+m.length), prima=tutto.slice(0,off+p.length);
     let x=ABBREV[ab.toLowerCase().replace(/\s/g,"")];
@@ -4882,6 +5180,7 @@ const PAROLE_SIGLA=new Set("ISTAT NATO ONU UNESCO UNICEF FIAT NASA INPS INAIL AN
 const SIGLE=new Set("FBI DNA RNA CD DVD TV PC GPS USB PDF HTML KGB BBC CNN WWF HIV CGIL SS UE EU ATM NBA NFL UK QI TG BMW IBM AI IA IT HD HP LSD MP ABS ADSL AC DC PS PD PDL DC PCI PSI MSI UDC BR CC CNR CSM DDR FMI GB GMT ID LCD LGBT LP MIT NYPD OGM ABC PM PR RC SMS TAC TIR VHS WC WWW XML SQL URL ATP WTA SOS".split(" "));
 /* si pronuncia come una parola italiana? (BASTA, MAI, PER sì; FBI, DNA, CGIL no) */
 const LEGGIBILE=/^(?:[BCDFGHJKLMNPQRSTVWXYZ]?|[BCDFGPTV][RL]|S[BCDFGLMNPQTV]R?|CH|GH|GN|GL|PS|SC[HR]?|QU)(?:[AEIOUÀÈÉÌÒÙ]+(?:([BCDFGLMNPRSTVZ])\1[RL]?|[LMNRS](?:[BCDFGLMNPQSTVZ][RLH]?|CH|GH)|[BCDFGPTV][RL]|C?QU|CH|GH|GN|GL|SC[HR]?|ST[R]?|[BCDFGHJKLMNPQRSTVWXYZ])(?=[AEIOUÀÈÉÌÒÙ]))*[AEIOUÀÈÉÌÒÙ]+[BCDFGKLMNPRSTVXZ]?$/;
+const TRONCHE={PIU:"più",GIA:"già",PUO:"può",CIO:"ciò",GIU:"giù",SI:"sì"};
 function maiuscole(s){
   const rx=/[A-ZÀ-ÖØ-Þ]{2,}(?:['’](?=\s|$|[.,;:!?…»”)]))?|[A-ZÀ-Þ](?=['’][A-ZÀ-Þ]{2})/g;
   return s.replace(rx,(w,off)=>{
@@ -4893,6 +5192,8 @@ function maiuscole(s){
     }
     const ap=/['’]$/.test(w), n=ap?w.slice(0,-1):w;
     if(/\d/.test(b)&&n.length<=3)return ph(compita(n)+" ",w);
+    if(ap&&TRONCHE[n])return ph(TRONCHE[n],w); // PIU' scritto senza accento
+    if(n==="AI"&&/^\s+(?:miei|suoi|tuoi|nostri|vostri|loro|lettori|genitori|figli|nipoti|soci|signori|sensi)(?![a-zà-ÿ])/.test(s.slice(off+w.length)))return ph("ai",w);
     if(SIGLE.has(n)||PAROLE_SIGLA.has(n)){
       /* dentro un titolo gridato AI, IT, PIN, SS… restano parole se lo sono */
       if(PAROLE_SIGLA.has(n)||!/^(?:AI|IA|IT|UE|ID|PS|TIR)$/.test(n)||!gridato(s,off,w.length))
@@ -4913,9 +5214,11 @@ function gridato(s,off,n){ // accanto c'è un'altra parola tutta maiuscola?
 
 /* ---- numeri, date, ore, misure ---- */
 const MESI=["gennaio","febbraio","marzo","aprile","maggio","giugno","luglio","agosto","settembre","ottobre","novembre","dicembre"];
-const NUM="\\d{1,3}(?:\\.\\d{3})+(?:,\\d+)?|\\d+(?:,\\d+)?|\\d+\\.\\d+", PRIMA="(^|[^\\d.,"+LT+"])";
+const NUM="\\d{1,3}(?:\\.\\d{3})+(?:,\\d+)?|\\d+\\.\\d+|\\d+(?:,\\d+)?", PRIMA="(^|[^\\d.,"+LT+"])";
 const MISURE={ // [una, tante, genere]
   "km/h":["chilometro orario","chilometri orari"],"kmh":["chilometro orario","chilometri orari"],"m/s":["metro al secondo","metri al secondo"],
+  "m/s²":["metro al secondo quadrato","metri al secondo quadrato"],"m/s2":["metro al secondo quadrato","metri al secondo quadrato"],"km/s":["chilometro al secondo","chilometri al secondo"],"cm/s":["centimetro al secondo","centimetri al secondo"],
+  "kg/m³":["chilo al metro cubo","chili al metro cubo"],"g/cm³":["grammo al centimetro cubo","grammi al centimetro cubo"],"m³/s":["metro cubo al secondo","metri cubi al secondo"],
   "km²":["chilometro quadrato","chilometri quadrati"],"km2":["chilometro quadrato","chilometri quadrati"],"kmq":["chilometro quadrato","chilometri quadrati"],
   "m²":["metro quadrato","metri quadrati"],"m2":["metro quadrato","metri quadrati"],"mq":["metro quadrato","metri quadrati"],
   "m³":["metro cubo","metri cubi"],"m3":["metro cubo","metri cubi"],"mc":["metro cubo","metri cubi"],
@@ -4929,12 +5232,13 @@ const MISURE={ // [una, tante, genere]
   "cal":["caloria","calorie",1],"kcal":["chilocaloria","chilocalorie",1],"db":["decibel","decibel"],"cv":["cavallo","cavalli"],"px":["pixel","pixel"],"%":["per cento","per cento"],"‰":["per mille","per mille"],
 };
 const VALUTE={"€":["euro","euro","centesimo","centesimi"],"$":["dollaro","dollari","centesimo","centesimi"],"£":["sterlina","sterline","penny","pence",1],"¥":["yen","yen","",""]};
-const rxMis="[Kk]m\\/h|KM\\/H|KM|Km|KG|Kg|CM|Mq|MQ|kmh|m\\/s|km²|km2|kmq|m²|m2|mq|m³|m3|mc|cm²|cm³|cc|km|hm|dm|cm|mm|µm|kg|hg|gr|mg|lt|dl|cl|ml|ha|min|sec|ms|kWh|kW|MW|[KkMG]?Hz|[KkMGT]B|kcal|cal|dB|CV|px|°\\s?[CF]|%|‰|[mgqtlLhsWV]";
+const rxMis="[Kk]m\\/h|KM\\/H|KM|Km|KG|Kg|CM|Mq|MQ|kmh|m\\/s²|m\\/s2|km\\/s|cm\\/s|kg\\/m³|g\\/cm³|m³\\/s|m\\/s|km²|km2|kmq|m²|m2|mq|m³|m3|mc|cm²|cm³|cc|km|hm|dm|cm|mm|µm|kg|hg|gr|mg|lt|dl|cl|ml|ha|min|sec|ms|kWh|kW|MW|[KkMG]?Hz|[KkMGT]B|kcal|cal|dB|CV|px|°\\s?[CF]|%|‰|[mgqtlLhsWV]";
 const rxMisura=new RegExp(PRIMA+"((?:"+NUM+")\\s?[-–]\\s?)?("+NUM+")(\\s?)("+rxMis+")(\\.(?=\\s*[a-zà-ÿ0-9,;)]))?(?!["+LT+"0-9²³/]|['’]["+LT+"])","g");
 const quanti=(n,sing,plur,f)=>valore(n)===1?(/^\w*[aeiou]/.test(sing)&&f?"un'":f?"una ":"un ")+sing:numero(n)+" "+plur;
 const intervallo=(a,b)=>numero(a)+"-"+numero(b);
 function soldi(n,v,scala){
   const V=VALUTE[v]; let m;
+  if(!scala&&/^\d+\.\d{2}$/.test(n))n=n.replace(".",","); // €12.50
   if(scala){
     const g={mln:["milione","milioni"],mld:["miliardo","miliardi"],milioni:["milione","milioni"],miliardi:["miliardo","miliardi"],milione:["milione","milioni"],miliardo:["miliardo","miliardi"],mila:["mila","mila"]}[scala.toLowerCase().replace(/\.$/,"")];
     if(g[0]==="mila")return inParole(valore(n)*1000)+" "+V[1];
@@ -4948,6 +5252,7 @@ function soldi(n,v,scala){
   const i=valore(n);
   return i===1?(V[4]?"una ":"un ")+V[0]:numero(n)+(i>=1e6&&i%1e6===0?" di ":" ")+V[1];
 }
+const AL={kg:"al chilo",g:"al grammo",l:"al litro",litro:"al litro",mq:"al metro quadrato","m²":"al metro quadrato",mese:"al mese",anno:"all'anno",ora:"all'ora",giorno:"al giorno",settimana:"alla settimana",notte:"a notte",persona:"a persona"}; // 10 €/kg
 function telefono(n){return n.trim().replace(/^\+/,"più ").split(/[\s./-]+/).filter(Boolean).map(g=>/\d/.test(g)?cifraPerCifra(g):g).join(", ").replace(/^più, /,"più ");}
 const giorno=(g,elisa)=>+g===1&&!elisa?"primo":inParole(+g);
 const anno2=a=>a.length===2?(a[0]==="0"?cifraPerCifra(a):inParole(+a)):numero(a);
@@ -4957,6 +5262,42 @@ function ora(h,m,sec){
 }
 const MASCHILI_IN_A=/^(?:problema|sistema|programma|tema|poeta|clima|dramma|schema|diploma|panorama|pigiama|telegramma|teorema|collega|artista|dentista|turista|pianeta|cinema|euro|delta|gorilla)$/;
 const rxGiornoMese=new RegExp("(^|[^\\d.,"+LT+"]|['’])(\\d{1,2})([°º]?)(\\s+(?:"+MESI.join("|")+"|genn?\\.|febb?\\.|mar\\.|apr\\.|mag\\.|giu\\.|lug\\.|ago\\.|sett?\\.|ott\\.|nov\\.|dic\\.))(?!["+LT+"])","gi");
+/* 20 000, 1 500 cavalli, 1 234 567: migliaia separate da uno spazio. Con un gruppo solo serve
+   "000" o la cosa contata dopo, e mai dopo un'etichetta («capitolo 12 345 uomini…», «alle 5 300 persone…») */
+function migliaia(s){
+  return s.replace(/(^|[^\d.,\/-])([1-9]\d{0,2}(?: \d{3})+)(?!\d| \d|[.\/-]\d)/g,(m,p,n,off)=>{
+    const g=n.split(" "), dopo=s.slice(off+m.length);
+    if(/\d$|numeri$/.test(s.slice(0,off+p.length).trimEnd()))return m; // riga di numeri
+    if(g.length===2&&g[1]!=="000"&&(!/^(?:,\d+)? ?(?:[a-zà-ÿ]{4,}|[€$£%]|(?:kg|km|mq|ml|cm|mm|m²|kWh)(?![a-z]))/.test(dopo)
+      ||/(?:^|[^A-Za-zÀ-ÿ])(?:capitolo|cap\.|pagin[ae]|pagg?\.|pp?\.|articolo|art\.|numero|nr?\.|n°|volume|vol\.|figura|fig\.|tabella|tab\.|stanza|camera|versetto|legge|ore|alle|dalle|il|nel|del|al|dal|anno)\s*$/i.test(s.slice(0,off+p.length))))return m;
+    return p+n.replace(/ /g,".");
+  });
+}
+/* 10⁶, x², 2¹⁰: qui la cifra in apice è una potenza. Dopo una parola, un segno o un numero
+   lungo è un richiamo di nota, e segniVoce lo toglie */
+const rxPotenza=new RegExp("(^|[^\\d.,/"+LT+"])(\\d{1,3}|[α-ω]?(?:mc|[A-Zabcdefghijklnopqrstuvwxyz])|[α-ω])(⁻?[⁰¹²³⁴-⁹]+)(?![0-9"+LT+"])","g");
+function potenze(s){
+  const formula=/[=+]/.test(s);
+  return s.replace(rxPotenza,(m,p,b,e)=>{
+    if(/^\d/.test(b)?+b<2||(b.length===3&&b!=="100")||(b.length===2&&b!=="10"&&!formula):/^[aeiou]$/.test(b)&&!formula)return m;
+    const n=+[...e.replace("⁻","")].map(c=>"⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(c)).join(""), greca=/^[α-ω]/.test(b)?b[0]:"", l=b.slice(greca.length);
+    return p+ph((greca==="π"?"pi greco ":greca)+(/^\d/.test(b)?inParole(+b):compita(l))+(e[0]==="⁻"?" alla meno "+inParole(n):n===2?" al quadrato":n===3?" al cubo":n?" alla "+ordinale(n,true):" alla zero"),b+e);
+  });
+}
+/* 180° per, 38° di febbre, a 90° verso: gradi. Il 40° anniversario, al 3° piano, ogni 50° cliente: ordinali */
+const rxPosto=/(?:^|[^a-zà-ÿ])(?:il|lo|la|al|allo|alla|del|dello|della|dal|dalla|nel|nella|sul|sulla|una?|ogni|suo|sua|mio|mia|tuo|tua|loro|nostr[oa]|vostr[oa]|quel|quella|quest[oa]|arriv[a-zò]+|classificat[oa]|giunse|finì|risultò)\s*$/i;
+const rxCosa=/^\s+(?:anniversari|complean|post[oi]|pian[oi](?![a-z])|secol|giorn|ann[oi](?![a-z])|mes[ei](?![a-z])|settiman|reggiment|battaglion|brigat|division|parallel|meridian|minut|capitol|congress|edizion|client|gir[oi](?![a-z])|tapp|turn|livell|cant[oi](?![a-z])|libr|concors|premi[oi](?![a-z])|volt[ae]|class|president|stormo|corpo)/i;
+const rxPrepGradi=/(?:^|[^a-zà-ÿ])(?:a|ai|di|sotto|sopra|oltre|circa|quasi|con|dei|c'erano|erano|i|temperatura|meno)\s*$/i;
+const rxDopoGradi=/^\s+(?:(?:già|per|e|ed|o|in|con|a|al|allo|alla|ai|alle|di|da|dal|dalla|nel|nella|nelle|sul|sulla|verso|intorno|fino|finché|sotto|sopra|ma|che|circa|quando|mentre|appena|dentro|fuori|tra|fra|esatti|fissi|costanti|ventilato|statico|non|poi|rispetto|nord|sud|est|ovest)(?![a-zà-ÿ])|(?:all|d|dall|nell|sull|c)['’])/;
+function sonoGradi(v,prima,dopo){
+  if(/^\s+(?:di temperatura|all['’]ombra|gradi)/.test(dopo)||!v)return true;
+  const ph1=prima.charCodeAt(prima.length-1)-0xE000, meno=ph1>=0&&ph1<segni.length&&segni[ph1].o==="meno ";
+  if(!/^\s+[A-Za-zÀ-ÿ]/.test(dopo))return v>31||meno||rxPrepGradi.test(prima);
+  if(rxPosto.test(prima)||rxCosa.test(dopo))return false;
+  if(rxPrepGradi.test(prima)&&/^\s+(?:(?:sul|sulla|sotto|sopra|rispetto|verso|fino|nord|sud|est|ovest)(?![a-zà-ÿ])|(?:sull|all)['’])/.test(dopo))return true;
+  return meno||(v>=20&&(rxDopoGradi.test(dopo)||rxPrepGradi.test(prima)))
+    ||/^\s+(?:di (?:differenza|inclinazione|pendenza|latitudine|longitudine|febbre)|(?:sotto|sopra) (?:lo )?zero)/.test(dopo);
+}
 /* telefoni e date vanno presi prima che le abbreviazioni nascondano il contesto */
 function numeriPrima(s){
   s=s.replace(/((?:\btel\.?|\btelefono|\bcell\.?|\bcellulare|\bfax|\bnumero verde|\bwhatsapp)[\s:.]*(?:n\.\s*|al(?:lo)?\s+)?)(\+?\d[\d .\/-]{4,}\d)/gi,(m,p,n)=>p+ph(telefono(n),n));
@@ -4965,36 +5306,49 @@ function numeriPrima(s){
     return p+ph(n.split("-").map(g=>[...g].map(c=>/\d/.test(c)?UNITA[+c]:compita(c)).join(" ")).join(", "),n);
   });
   s=s.replace(/(^|[^\d.,\w+-])(\+\d{1,3}[ .-]?\d[\d .-]{5,}\d|0\d{1,3}[ ./-]\d{5,8}|3\d\d[ /-](?:\d{6,7}|\d{3}[ -]\d{3,4})|800[ -]\d{3}[ -]?\d{3})(?![\d]|[.,/-]\d)/g,(m,p,n)=>p+ph(telefono(n),n));
+  s=s.replace(/((?:\blegge|\bl\.|\bd\.\s?l\.|\bd\.\s?lgs\.|\bd\.p\.r\.|\bsentenza|\bsent\.|\bdecreto(?:\s+legislativo|\s+legge)?)\s*(?:n\.\s*|n°\s*|numero\s+)?)(\d{1,5})\/(\d{4}|\d{2})(?!\d)/gi,(m,p,a,b)=>p+ph(numero(a)+" del "+anno2(b),a+"/"+b)); // legge n. 104/92
   s=s.replace(/(^|[^\d.\/-])(\d{4})-(\d{2})-(\d{2})(?![\d-])/g,(m,p,a,me,g)=>+me>=1&&+me<=12&&+g>=1&&+g<=31?p+ph(giorno(g)+" "+MESI[me-1]+" "+numero(a),m.slice(p.length)):m);
   s=s.replace(/(^|[^\d.\/-])(\d{1,2})([\/.-])(\d{1,2})\3(\d{4}|\d{2})(?![\d\/-]|\.\d)/g,(m,p,g,sep,me,a)=>
     +me>=1&&+me<=12&&+g>=1&&+g<=31&&(a.length===4||sep==="/")?p+ph(giorno(g,/['’]/.test(p))+" "+MESI[me-1]+" "+anno2(a),m.slice(p.length)):m);
   s=s.replace(/(\b(?:il|al|del|dal|nel|entro il|fino al)\s+)(\d{1,2})\/(\d{1,2})(?![\d\/])/gi,(m,p,g,me)=>+me>=1&&+me<=12&&+g>=1&&+g<=31?p+ph(giorno(g)+" "+MESI[me-1],m.slice(p.length)):m);
+  if(/\d \d{3}/.test(s))s=migliaia(s);
   return s.replace(rxGiornoMese,(m,p,g,o,me)=>+g>=1&&+g<=31&&(+g===1||o)?p+ph(giorno(g,/['’]/.test(p)),g+o)+me:m);
 }
 function numeri(s){
+  if(/[⁰¹²³⁴-⁹]/.test(s))s=potenze(s);
   /* ore: 12:30 sempre; 9.45 solo se il contesto dice che è un orario */
   s=s.replace(/(^|[^\d:.,])([01]?\d|2[0-4]):([0-5]\d)(?::([0-5]\d))?(?![\d:]|[.,]\d)/g,(m,p,h,mi,se)=>p+ph(ora(h,mi,se),m.slice(p.length)));
-  s=s.replace(/(\b(?:ore|alle|dalle|delle|verso le|fino alle|entro le|per le|tra le|fra le|sulle|h)\s+(?:ore\s+)?)([01]?\d|2[0-4])\.([0-5]\d)(\s?(?:-|–|e(?:\s+le)?|alle|o)\s?)?(?:([01]?\d|2[0-4])\.([0-5]\d))?(?![\d]|[.,]\d)/gi,(m,p,h,mi,leg,h2,m2)=>{
+  s=s.replace(/(\b(?:ore|alle|dalle|delle|le|sulle|h)\s+(?:ore\s+)?|\b(?:all|dall)['’])([01]?\d|2[0-4])\.([0-5]\d)(\s?(?:-|–|(?:e(?:\s+le)?|alle|o)(?=\s))\s?)?(?:([01]?\d|2[0-4])\.([0-5]\d))?(?![\d]|[.,]\d|\s?(?:%|€|\$|£|(?:per cento|euro|lire|dollari|metri|km|kg|m|cm|mila|milion[ei]|miliard[oi])(?![a-zà-ÿ])))/gi,(m,p,h,mi,leg,h2,m2)=>{
     const testa=p+ph(ora(h,mi),h+"."+mi);
     return h2?testa+(/[-–]/.test(leg)?ph(", ",leg):leg)+ph(ora(h2,m2),h2+"."+m2):testa+(leg||"");
   });
+  s=s.replace(/(^|[^\d.,\/-])([01]?\d|2[0-4])\.(00|15|30|45)(\s?[-–]\s?)([01]?\d|2[0-4])\.(00|15|30|45)(?![\d%]|[.,]\d|\s?(?:%|€|euro|kg|km|m(?![a-z])))/g,(m,p,h,mi,leg,h2,m2)=>p+ph(ora(h,mi)+", "+ora(h2,m2),m.slice(p.length))); // 9.00-18.30
+  s=s.replace(/(^|[^\d\s]\s*|^\s*)(\bore\s+)([01]?\d|2[0-4]),([0-5]\d)(?![\d,])/gi,(m,p,o,h,mi)=>p+o+ph(ora(h,mi),h+","+mi)); // ore 21,30
   s=s.replace(/(\b(?:all|dall|dell)['’])1(?![.,]\d)(?=\s*(?:$|[.,;:!?)»]|di\s|in\s|e\s))/gi,(m,p)=>p+ph("una","1"));
   s=s.replace(/(^|[^\d.,\w])(\d{1,2})\s?h\s?([0-5]\d)(?!\d)/g,(m,p,h,mi)=>p+ph((+h===1?"un'ora":inParole(+h)+" ore")+" e "+inParole(+mi),m.slice(p.length)));
   /* soldi */
   if(/[€$£¥]|euro|mln|mld/i.test(s)){
-    const sc="(?:\\s?(mln|mld|mila|milion[ei]|miliard[oi])\\.?(?!["+LT+"]))?";
+    const sc="(?:\\s?(mln|mld|mila|milion[ei]|miliard[oi])(?!["+LT+"])(?:\\.(?=\\s*[a-zà-ÿ(,;]))?)?";
+    s=s.replace(/([$£])\s?(\d{1,3}(?:,\d{3})+(?:\.\d{2})?)(?![\d]|[.,]\d)/g,(m,v,n)=>ph(soldi(n.replace(/,/g,"").replace(".",","),v),m)); // $1,234.56
     s=s.replace(new RegExp("([€$£¥])\\s?("+NUM+")"+sc,"gi"),(m,v,n,x)=>ph(soldi(n,v,x),m));
-    s=s.replace(new RegExp(PRIMA+"("+NUM+")"+sc+"\\s?(?:di\\s)?([€$£¥])","gi"),(m,p,n,x,v)=>p+ph(soldi(n,v,x),m.slice(p.length)));
-    s=s.replace(new RegExp(PRIMA+"([\\d.]+,\\d{2})(\\s+euro)(?!["+LT+"])","gi"),(m,p,n)=>p+ph(soldi(n,"€"),m.slice(p.length)));
-    s=s.replace(new RegExp(PRIMA+"("+NUM+")\\s?(mln|mld)\\.?(?!["+LT+"])","gi"),(m,p,n,x)=>p+ph(valore(n)===1?(/n/i.test(x[2])?"un milione":"un miliardo"):numero(n)+(/mln/i.test(x)?" milioni":" miliardi"),m.slice(p.length)));
+    s=s.replace(new RegExp(PRIMA+"([-−]?)("+NUM+")"+sc+"\\s?(?:di\\s)?([€$£¥])","gi"),(m,p,seg,n,x,v)=>seg&&!/^[\s(]?$/.test(p)?m:p+ph((seg?"meno ":"")+soldi(n,v,x),m.slice(p.length)));
+    s=s.replace(/([\uE000-\uF8FF]|\beuro)\/(kg|g|l|litro|mq|m²|mese|anno|ora|giorno|settimana|notte|persona)(?![A-Za-zÀ-ÿ0-9])/g,(m,p,u)=>p==="euro"||/(?:euro|dollar[oi]|sterlin[ae]|centesim[oi])$/.test(segni[p.charCodeAt(0)-0xE000].o)?p+ph(" "+AL[u],"/"+u):m);
+    s=s.replace(new RegExp(PRIMA+"([\\d.]+,\\d{2}|\\d+\\.\\d{2})(\\s+euro)(?!["+LT+"])","gi"),(m,p,n)=>p+ph(soldi(n,"€"),m.slice(p.length)));
+    s=s.replace(new RegExp(PRIMA+"("+NUM+")\\s?(mln|mld)(?!["+LT+"])(?:\\.(?=\\s*[a-zà-ÿ(,;]))?","gi"),(m,p,n,x)=>p+ph(valore(n)===1?(/n/i.test(x[2])?"un milione":"un miliardo"):numero(n)+(/mln/i.test(x)?" milioni":" miliardi"),m.slice(p.length)));
   }
   s=s.replace(new RegExp(PRIMA+"("+NUM+")\\s?mila(?!["+LT+"])","g"),(m,p,n)=>/,/.test(n)?m:p+ph(inParole(valore(n)*1000),m.slice(p.length)));
   /* conti: 5 * 3 = 15  4x4  (l'asterisco tra numeri è un "per", altrove un ornamento) */
-  s=s.replace(/(\d)(\s*[*×]\s*|\s*x\s*)(?=\d)/g,(m,d,o)=>d+ph(" per ",o));
-  if(/=/.test(s))s=s.replace(/([\d\uE000-\uF8FF)])(\s*[-−–]\s*)(?=\d)/g,(m,d,o)=>d+ph(" meno ",o)).replace(/([\d)])(\s*[:÷\/]\s*)(?=\d)/g,(m,d,o)=>d+ph(" diviso ",o));
-  s=s.replace(/([\dA-Za-z)²³])(\s*\+\s*)(?=[\dA-Za-z(])/g,(m,d,o)=>d+ph(" più ",o)).replace(/(\s*=\s*)/g,o=>ph(" uguale ",o));
+  s=s.replace(/(\d)(\s*[*×]\s*|\s*x\s*)(?=\d)/g,(m,d,o)=>d+ph(" per ",o)).replace(/([\d\uE000-\uF8FF])(\s*×\s*|·)(?=[\d\uE000-\uF8FF])/g,(m,d,o)=>d+ph(" per ",o));
+  if(/=/.test(s))s=s.replace(/([\d\uE000-\uF8FF)])(\s*[-−–]\s*)(?=[\d\uE000-\uF8FF])/g,(m,d,o)=>d+ph(" meno ",o)).replace(/([\d)])(\s*[:÷\/]\s*)(?=\d)/g,(m,d,o)=>d+ph(" diviso ",o));
+  s=s.replace(/([\dA-Za-z)²³\uE000-\uF8FF])(\s*\+\s*)(?=[\dA-Za-z(\uE000-\uF8FF])/g,(m,d,o)=>d+ph(" più ",o)).replace(/(\s*=\s*)/g,o=>ph(" uguale ",o));
   s=s.replace(/(^|[\s(])([-−+])(?=\d)/g,(m,p,o)=>p+ph(o==="+"?"più ":"meno ",o));
   /* frazioni */
+  if(/1\/2|[13]\/4/.test(s)){
+    s=s.replace(/(^|[^\d\/.,])1\/2\s?ora(?![A-Za-zÀ-ÿ])/g,(m,p)=>p+ph("mezz'ora",m.slice(p.length)));
+    s=s.replace(/(^|[^\d\/.,])(\d{1,3})\s(1\/2|1\/4|3\/4)(?![\d\/]|[.,]\d)/g,(m,p,d,f)=>p+d+ph({"1/2":" e mezzo","1/4":" e un quarto","3/4":" e tre quarti"}[f]," "+f)); // 1 1/2
+    s=s.replace(/(\d[^\d.;,]{0,14}\se\s)1\/2(?=\s*(?:$|[.;,:!?)]|di\s))/g,(m,p)=>p+ph("mezzo","1/2")); // 1 kg e 1/2
+    s=s.replace(/(^|[^\d\/.,])1\/2(?=\s(?:bicchiere|litro)(?![a-z]))/g,(m,p)=>p+ph("mezzo","1/2"));
+  }
   s=s.replace(/(^|[^\d\/.,])(1\/2|½)(\s?)(?:(kg|km|h|l|m)(?![A-Za-zÀ-ÿ0-9²³\/])|(?=[a-zà-ÿ]{4,}([ao])(?![a-zà-ÿ])))/g,(m,p,f,sp,u,g)=>
     u?p+ph(u==="h"?"mezz'ora":"mezzo "+MISURE[u][0],f+sp+u):p+ph(g==="a"?"mezza":"mezzo",f)+sp);
   s=s.replace(/(\d)\s?([½¼¾])/g,(m,d,f)=>d+ph({"½":" e mezzo","¼":" e un quarto","¾":" e tre quarti"}[f],m.slice(1))).replace(/[½¼¾]/g,f=>ph({"½":"un mezzo","¼":"un quarto","¾":"tre quarti"}[f],f));
@@ -5013,10 +5367,13 @@ function numeri(s){
   s=s.replace(/((?:^|[^A-Za-zÀ-ÿ])(al|un|ogni|per|a)\s+)(km\/h|km²|km|kg|m²|mq|m³|cm|mm)(?![A-Za-zÀ-ÿ0-9²³])/g,(m,p,q,u)=>p+ph(MISURE[u][0],u));
   s=s.replace(/(^|[^A-Za-zÀ-ÿ0-9])(km\/h|km²|km|kg|m²|mq|m³)(?![A-Za-zÀ-ÿ0-9²³])/g,(m,p,u)=>p+ph(MISURE[u][1],u));
   /* ordinali e gradi */
+  if(s.includes("°"))s=s.replace(/(^|[^\d.,A-Za-zÀ-ÿ])(\d{1,3})°\s?(\d{1,2})['’′](?!\d)/g,(m,p,g,pr)=>p+ph(quanti(g,"grado","gradi")+" e "+quanti(pr,"primo","primi"),m.slice(p.length))) // 45°30'
+    .replace(/(^|[^\d.,A-Za-zÀ-ÿ])(\d+,\d+)\s?°(?![A-Za-zÀ-ÿ])/g,(m,p,n)=>p+ph(numero(n)+" gradi",m.slice(p.length))); // 38,5°
+  s=s.replace(/(^|[^\d.,A-Za-zÀ-ÿ])(\d{1,3})a(?=\s+(?:edizione|guerra|volta|classe|fila|parte|puntata|giornata|tappa|elementare|media|superiore|strada|divisione|armata|serie|lezione|stagione)(?![a-zà-ÿ]))/g,(m,p,n)=>+n?p+ph(ordinale(+n,true),n+"a"):m)
+    .replace(/(^|[^\d.,A-Za-zÀ-ÿ])(\d{1,4})esim([oaie])(?![a-zà-ÿ])/g,(m,p,n,f)=>+n?p+ph(ordinale(+n).replace(/o$/,f),m.slice(p.length)):m);
   s=s.replace(/(^|[^\d.,A-Za-zÀ-ÿ])(\d{1,4})\s?([°ºª])(?![A-Za-z])/g,(m,p,n,o,off)=>{
     const dopo=s.slice(off+m.length), prima=s.slice(0,off+p.length), v=+n;
-    const gradi=o==="°"&&(!/^\s+[a-zà-ÿA-Z]/.test(dopo)||(v>=20||/[\uE000-\uF8FF]$/.test(prima))&&!/(?:^|[^a-zà-ÿ])(?:il|lo|la|al|del|dal|nel|sul|suo|mio|loro|nostro|quel|questo)\s*$/i.test(prima))&&(v>31||/(?:^|[^a-zà-ÿ])(?:a|ai|di|sotto|sopra|oltre|circa|quasi|con|dei|c'erano|erano|i|temperatura|meno)\s*$/i.test(prima)||(/[\uE000-\uF8FF]$/.test(prima)&&segni[prima.charCodeAt(prima.length-1)-0xE000].o==="meno "));
-    return p+ph(gradi||(o==="°"&&/^\s+(?:di temperatura|all'ombra|gradi)/.test(dopo))?quanti(n,"grado","gradi"):v?ordinale(v,o==="ª"):numero(n),m.slice(p.length));
+    return p+ph(o==="°"&&sonoGradi(v,prima,dopo)?(/^\s+gradi(?![a-z])/.test(dopo)?numero(n):quanti(n,"grado","gradi")):v?ordinale(v,o==="ª"):numero(n),m.slice(p.length));
   });
   /* '68, anni '60 — ma in dell'82 l'apostrofo è un'elisione */
   s=s.replace(/(^|[^A-Za-zÀ-ÿ0-9])(['’‘])(\d\d)(?![\d.,]*\d|['’])/g,(m,p,a,n)=>p+ph(inParole(+n),a+n));
@@ -5039,7 +5396,7 @@ function numeri(s){
     if(fem&&/^[aeiou]/.test(w))return p+ph("un'","1"+sp);
     return p+ph(fem?"una":/^(?:s[^aeiou]|z|gn|ps|x)/.test(w)?"uno":"un","1")+sp;
   });
-  s=s.replace(/§\s?(?=\d)/g,m=>ph("paragrafo ",m)).replace(/#\s?(?=\d)/g,m=>ph("numero ",m));
+  s=s.replace(/§§\s?(?=[\d\uE000-\uF8FF])/g,m=>ph("paragrafi ",m)).replace(/§\s?(?=[\d\uE000-\uF8FF])/g,m=>ph("paragrafo ",m)).replace(/№\s?(?=[\d\uE000-\uF8FF])/g,m=>ph("numero ",m)).replace(/#\s?(?=\d)/g,m=>ph("numero ",m));
   s=s.replace(/(^|[^\d.,])(\d+)(enn[ei])(?![a-zà-ÿ])/g,(m,p,n,c)=>p+ph(ordinale(+n).replace(/esimo$/,"")+c,n+c)); // un 50enne
   /* quel che resta, anche attaccato a lettere: A4, MP3, 3D, Covid-19, 192.168.1.1 */
   return s.replace(/\d+(?:[.,]\d+)*/g,(n,off)=>{
@@ -5051,7 +5408,7 @@ function numeri(s){
 /* ---- segni ---- */
 function segniVoce(s){
   if(/[\[(]/.test(s))s=s.replace(/[\[(]\s*(?:…|\.{3})\s*[\])]/g,m=>ph("…",m));
-  if(/[⁰¹²³⁴-⁹]/.test(s))s=s.replace(/[⁰¹²³⁴-⁹]+/g,m=>ph("",m)); // richiami di nota
+  if(/[⁰¹²³⁴-⁹]/.test(s))s=s.replace(/⁻?[⁰¹²³⁴-⁹]+/g,m=>ph("",m)); // richiami di nota
   s=s.replace(/(?:\.{2,}|…)*[?!](?:\.{2,}|[?!…])+|(?:\.{2,}|…)+[?!]/g,m=>ph(/\?/.test(m)?"?":"!",m)); // ?!  !!!  …?
   s=s.replace(/\.(?:\s?\.){2,}|\.{2,}/g,m=>ph("…",m));
   if(/[()[\]{}]/.test(s)){
@@ -5081,7 +5438,7 @@ function componi(s,mappa){
     else if(",;:.!?…".includes(c)&&!(dopo&&/[\p{L}\p{N}\uE000-\uF8FF]/u.test(dopo)&&(c==="…"||c==="."))){
       while(b.length&&b[b.length-1]===" ")via();
       const v=b.length?b[b.length-1]:"";
-      if(c===","&&v==="."&&/(?:^|[^A-Za-zÀ-ÿ])[A-Z]$/.test(b.slice(-3,-1).join("")))via(); // «Dottor V., apprezzo»: resta la virgola, non il punto
+      if(c===","&&v===".")via(); // «Dottor V., apprezzo», «et al., 2010»: resta la virgola, non il punto
       else if(c===","&&(!v||",;:.!?…".includes(v)))return;
       if(v===","&&c!==",")via();
     }
@@ -5105,6 +5462,7 @@ function voceDi(t,mappa){
   if(/[\u00ad\u200b-\u200d\u2060\ufeff\u00a0\u2002-\u200a\u202f\uE000-\uF8FF]/.test(s))
     s=s.replace(/[\uE000-\uF8FF]/g," ").replace(/(\d)[\u00a0\u2009\u202f](?=\d{3}(?!\d))/g,"$1.")   // 1 234 567 con spazi unificatori
       .replace(/[\u00a0\u2002-\u200a\u202f]/g," ").replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/g,m=>ph("",m));
+  if(/[⁄₀-₉]/.test(s))s=s.replace(/⁄/g,"/").replace(/[₀-₉]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x2050)); // 1⁄2, CO₂
   const r=regolePron();
   if(r.rx)s=s.replace(r.rx,(m,p,da)=>p+ph(r.mappa.get(chiavePron(da))||"",da));
   if(/@|:\/\/|www\./i.test(s)){
@@ -5116,7 +5474,8 @@ function voceDi(t,mappa){
   if(/[IVX]/.test(s)||/\.\s*[ivxl]+\b/.test(s))s=romani(s);
   if(cifre)s=numeriPrima(s);
   if(/[.°\/]|ecc|etc|cfr|spa|srl|nd[rt]|dlgs/i.test(s))s=abbreviazioni(s);
-  if(cifre||/[½¼¾=]|km|kg|m[²³q]/.test(s))s=numeri(s);
+  if(/C(?:\+\+|#)/.test(s))s=s.replace(/(^|[^A-Za-zÀ-ÿ0-9])C(\+\+|#)(?![+\w])/g,(m,p,x)=>p+ph(x==="#"?"ci sharp":"ci più più","C"+x));
+  if(cifre||/[½¼¾=⁰¹²³⁴-⁹]|\s\+\s|km|kg|m[²³q]/.test(s))s=numeri(s);
   if(/\s\/\s/.test(s))s=s.replace(/([^\s\d])(\s+\/\s+)(?=[^\s\d])/g,(m,a,b)=>a+ph(", ",b)); // «B-02 / Echo»: la barra non si legge
   if(/[A-Z]\.\s?[A-Z]\./.test(s))s=s.replace(/(^|[^A-Za-zÀ-ÿ.])((?:[A-Z]\.){2,})(?=(\s+[A-Z][a-zà-ÿ])?)/g,(m,p,w,nome,off,str)=>{
     const n=w.replace(/\./g,""), fine=/^["»”')\]]*\s*$/.test(str.slice(off+m.length))?".":"";
@@ -5125,6 +5484,8 @@ function voceDi(t,mappa){
   if(/[A-ZÀ-ÖØ-Þ]{2}/.test(s))s=maiuscole(s);
   if(cifre)s=s.replace(/(^|[^A-Za-zÀ-ÿ])([A-Z])(?=[\uE000-\uF8FF])/g,(m,p,l)=>p+ph(compita(l),l)).replace(/([\uE000-\uF8FF])([A-Z])(?![A-Za-zÀ-ÿ])/g,(m,p,l)=>p+ph(compita(l),l)); // A4, 3D
   if(/[.!?][A-ZÀ-Þ]/.test(s))s=s.replace(/([a-zà-ÿ]{2})([.!?])(?=[A-ZÀ-Þ][a-zà-ÿ])/g,(m,a,c)=>a+ph(c+" ",c)); // spazio perso: "casa.Poi"
+  /* i testi battuti senza accenti: perche', citta', piu' */
+  if(/[eauio]['’]/.test(s))s=s.replace(/(^|[^A-Za-zÀ-ÿ0-9'’])((?:perch|poich|bench|affinch|finch|purch)e|(?:gi|citt|veri?t|libert|universit)a|(?:pi|gi)u|(?:pu|ci|per)o|cosi)['’](?=\s|$|[.,;:!?…])/gi,(m,p,w)=>p+ph(w.slice(0,-1)+{a:"à",e:"é",u:"ù",o:"ò",i:"ì"}[w.slice(-1).toLowerCase()],w+m.slice(-1)));
   if(/['’]/.test(s))s=s.replace(/(^|[^A-Za-zÀ-ÿ0-9])([Ee])['’](?=\s+[A-Za-zÀ-ÿ])/g,(m,p,e)=>p+ph(e==="E"?"È":"è",m.slice(p.length)));
   if(/[\u2190-\u2bff\ufe0f\ud83c-\ud83e]/.test(s))s=s.replace(/[\p{Extended_Pictographic}\u2190-\u21ff\u2500-\u27bf\ufe0f]+/gu,m=>ph(" ",m));
   if(/[^A-Za-zÀ-ÖØ-öø-ÿ0-9\s,;:.!?'’\uE000-\uF8FF…-]|[?!…][?!…]|\.\s?\.|\s-|^-/.test(s))s=segniVoce(s);
@@ -5249,11 +5610,11 @@ function speak(i,daVoce){
     if(my!==seq||!playing)return;
     clearTimeout(watchdog);
     errStreak=killStreak=0;
-    if(timerScaduto())return; // il segnalibro resta su questa frase
+    if(timerFerma(i))return;
     if(i+1>=sents.length){setPlaying(false);setIndex(i);statLibro();fineLibro();return;}
     // in background i timer sono rallentati: prosegui subito senza pausa
     if(document.hidden){speak(i+1,true);return;}
-    tPausa=setTimeout(()=>{tPausa=0;if(my===seq&&playing)speak(i+1,true);},pauseAfter(s.t,s,sents[i+1]));
+    tPausa=setTimeout(()=>{tPausa=0;if(my===seq&&playing&&!timerFerma(i))speak(i+1,true);},pauseAfter(s.t,s,sents[i+1]));
   };
   /* la frase resta agganciata a speak: Chrome può buttarla via mentre parla, e con lei l'evento di fine */
   const u=speak._u=enunciato(s.t);
@@ -5323,7 +5684,7 @@ document.addEventListener("visibilitychange",()=>{
           playing=!!p.playing; updatePlayBtn(); // prima lo stato: setIndex decide da qui
           setIndex(i,{scroll:true,daNativo:true});
         }
-        if(p&&typeof p.timer==="number"){sleepAt=p.timer>0?Date.now()+p.timer*1000:0;sleepChip();}
+        if(p&&typeof p.timer==="number"){sleepAt=p.timer>0?Date.now()+p.timer*1000:0;if(typeof p.timerCapitolo==="boolean")sleepCap=p.timerCapitolo;sleepChip();}
       }).catch(()=>{});}catch(e){}
     }
     return;
@@ -5347,13 +5708,33 @@ setInterval(()=>{
   }
 },8000);
 
+/* ---- ripresa morbida: dopo una pausa di oltre 10 minuti ▶ riparte dalla frase prima, per
+   ritrovare il filo; mai oltre l'inizio del capoverso (un titolo è un capoverso a sé), mai se
+   nel frattempo ci si è spostati. Nell'APK decide il servizio, che sa da quanto è fermo anche
+   se l'hanno fermato le cuffie o l'auto: qui gli si dice solo che è un ▶ dell'utente. ---- */
+const RIPRESA_DOPO=10*60000;
+let avviaDolce=false;
+function iniziCapoversi(){const v=[]; sents.forEach((s,i)=>{if(!i||s.par!==sents[i-1].par)v.push(i);}); return v;}
+function segnaFermo(){ // web: dove e quando ci si è fermati
+  if(CAP||!book)return;
+  try{localStorage.setItem("lettore:fermo",JSON.stringify({k:book.key,i:idx,q:Date.now()}));}catch(e){}
+}
+function ripresaMorbida(i){
+  if(CAP||i<1||sents[i].par!==sents[i-1].par)return i;
+  try{const f=JSON.parse(localStorage.getItem("lettore:fermo")||"null"); if(f&&f.k===book.key&&f.i===i&&Date.now()-f.q>RIPRESA_DOPO)return i-1;}catch(e){}
+  return i;
+}
+window.addEventListener("pagehide",()=>{if(playing)segnaFermo();});
+
 /* a libro finito ▶ ricomincia da capo invece di ridire l'ultima frase */
 let finito=""; // chiave del libro arrivato in fondo
-function fineLibro(){finito=book?book.key:""; toast("Fine del libro. Bella lettura!");}
+function fineLibro(){finito=book?book.key:""; if(sleepCap){sleepCap=false;sleepChip();} toast("Fine del libro. Bella lettura!");}
 function daCapoOQui(){
   const capo=finito&&finito===book.key&&idx>=sents.length-1;
-  finito="";
-  avvia(capo?0:idx);
+  finito=""; avviaDolce=!capo;
+  avvia(capo?0:ripresaMorbida(idx));
+  avviaDolce=false;
+  timerRiproponi();
   if(capo)toast("Si ricomincia dall'inizio.");
 }
 playBtn.addEventListener("click",()=>{
@@ -5364,7 +5745,7 @@ playBtn.addEventListener("click",()=>{
 /* ---- fogli a scomparsa (Indice, Aa…): un solo modo di aprirli e chiuderli ----
    aria-hidden tolto da aperti (prima TalkBack non li leggeva mai), focus dentro
    il foglio e ritorno al pulsante che l'ha aperto alla chiusura. */
-const FOGLI=["toc","opz","asc"];
+const FOGLI=["toc","opz","asc",...FOGLI_ALTRI];
 function foglioAperto(){return FOGLI.map(id=>$(id)).find(el=>el&&el.style.display==="block")||null;}
 /* con un foglio aperto la pagina sotto non deve scorrere, né ricevere il Tab, né
    essere letta da TalkBack (aria-hidden: i WebView vecchi non hanno inert) */
@@ -5375,7 +5756,7 @@ function sfondoFermo(){
     el.inert=!!f;
     if(f)el.setAttribute("aria-hidden","true"); else el.removeAttribute("aria-hidden");
   });
-  [["ascBtn","asc"],["tocBtn","toc"],["capRiga","toc"],["opzBtn","opz"]].forEach(([b,id])=>
+  [["ascBtn","asc"],["tocBtn","toc"],["capRiga","toc"],["opzBtn","opz"],["sleepBtn","tim"]].forEach(([b,id])=>
     $(b).setAttribute("aria-expanded",!!f&&f.id===id));
 }
 function apriFoglio(el,da){ // da = il comando che lo apre: Safari non dà il focus ai pulsanti toccati
@@ -5414,6 +5795,7 @@ document.addEventListener("keydown",e=>{
 window.lettoreIndietro=function(){
   const f=foglioAperto();
   if(f){chiudiFoglio(f);return true;}
+  if(landing.style.display==="block"&&$("recenti").classList.contains("togli")){togliLibri(false);return true;}
   if(landing.style.display==="block"&&book&&sents.length){$("resumeBtn").click();return true;}
   return false;
 };
@@ -5509,7 +5891,14 @@ $("pronAdd").addEventListener("click",()=>{
 /* ============================== indice: capitoli, pagine, ricerca ============================== */
 const tocEl=$("toc"), tocList=$("tocList");
 function tocChiudi(){chiudiFoglio(tocEl);}
-/* ogni salto lungo (barra, indice, ricerca, tocco sul testo) si può annullare */
+/* ogni salto lungo (barra, indice, ricerca, tocco sul testo) si può annullare; ma se da lì si è
+   già andati avanti di qualche frase, «Annulla» riporterebbe indietro chi sta leggendo: sparisce */
+let salto=null; // {a: frase d'arrivo, b: il pulsante, t: quando}
+function scordaSalto(i){
+  if(Math.abs(i-salto.a)<=3||Date.now()-salto.t<1500)return; // subito dopo può arrivare una posizione vecchia del servizio
+  if(salto.b&&salto.b.isConnected){toastEl.classList.remove("show","azione");salto.b.remove();}
+  salto=null;
+}
 function saltoFatto(da,t){
   if(Math.abs(t-da)<=3)return;
   const k=book.key;
@@ -5517,6 +5906,7 @@ function saltoFatto(da,t){
     if(!book||book.key!==k||da>=sents.length)return; // nel frattempo è cambiato libro
     if(playing){stopSpeech();speak(da);}else setIndex(da,{scroll:true});
   }});
+  salto={a:t,b:toastEl.querySelector(".tAz"),t:Date.now()};
 }
 function vaiAFrase(i){
   const da=idx;
@@ -5525,6 +5915,28 @@ function vaiAFrase(i){
   else setIndex(i,{scroll:true});
   saltoFatto(da,i);
 }
+/* ---- capitolo prima / dopo ----
+   Indietro porta all'inizio di questo capitolo; se si è già lì (prime 3 frasi), a quello
+   prima. Per qualche secondo si annulla: più tocchi di fila tornano al punto di partenza. */
+function capVai(verso){
+  if(!book||!capitoli.length)return;
+  let k=-1; while(k+1<capitoli.length&&capitoli[k+1].i<=idx)k++;
+  const inizio=k<0?0:capitoli[k].i;
+  if(verso>0&&k===capitoli.length-1){toast("È l'ultimo capitolo.");return;}
+  if(verso<0&&idx===0){toast("Sei già all'inizio del libro.");return;}
+  const t=verso>0?capitoli[k+1].i:idx-inizio>=3||k<0?inizio:k>0?capitoli[k-1].i:0;
+  const u=capVai._u, da=u&&u.k===book.key&&Date.now()-u.q<6000&&Math.abs(idx-u.t)<=2?u.da:idx;
+  capVai._u={k:book.key,da,t,q:Date.now()};
+  if(playing){stopSpeech();speak(t);}else setIndex(t,{scroll:true});
+  const chiave=book.key;
+  toast(t===0&&capitoli[0].i>0?"Inizio del libro":capLbl.textContent,5000,{testo:"Annulla",fn:()=>{
+    capVai._u=null;
+    if(!book||book.key!==chiave||da>=sents.length)return; // nel frattempo è cambiato libro
+    if(playing){stopSpeech();speak(da);}else setIndex(da,{scroll:true});
+  }});
+}
+$("capPrec").addEventListener("click",()=>capVai(-1));
+$("capSucc").addEventListener("click",()=>capVai(1));
 /* prima frase della pagina p: le pagine crescono con le frasi, ricerca binaria */
 function fraseDaPagina(p){
   let lo=0,hi=sents.length-1,r=-1;
@@ -5651,6 +6063,7 @@ function apriIndice(e){
     $("pagInp").placeholder=s&&s.page?s.page:"";
   }
   $("cercaInp").value="";
+  segScheda(false);
   apriFoglio(tocEl,e&&e.currentTarget);
   tocCapitoli(); // DOPO l'apertura: in un pannello nascosto il capitolo corrente non si può centrare
 }
@@ -5659,7 +6072,98 @@ capRiga.addEventListener("click",apriIndice);
 capRiga.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();apriIndice(e);}});
 $("tocChiudi").addEventListener("click",tocChiudi);
 tocEl.addEventListener("click",e=>{if(e.target===tocEl)tocChiudi();});
-document.addEventListener("keydown",e=>{if(e.key==="Escape"){tocChiudi();opzChiudi();ascChiudi();}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(!foglioAperto())togliLibri(false); tocChiudi();opzChiudi();ascChiudi();}});
+
+/* ============================== segnalibri scelti a mano ============================== */
+/* Uno per frase, sotto "lettore:segni:"+libro. Ognuno porta la stessa àncora del punto di
+   lettura (capoverso, carattere e prime lettere): ritrova la frase anche se la divisione
+   cambia o se il file viene riletto meglio. q = quando è stato messo, e fa da nome. */
+function segniDi(key){
+  try{const l=JSON.parse(localStorage.getItem("lettore:segni:"+key)||"[]"); return Array.isArray(l)?l.filter(s=>s&&s.a&&s.q):[];}catch(e){return [];}
+}
+function salvaSegni(key,l){
+  try{
+    if(l.length)localStorage.setItem("lettore:segni:"+key,JSON.stringify(l)); else localStorage.removeItem("lettore:segni:"+key);
+    return true;
+  }catch(e){toast("La memoria del telefono è piena: non riesco a salvare il segnalibro.",5000);return false;}
+}
+function segFrase(s){ // la sua frase nel libro aperto
+  const a=s.a;
+  if(a.v===DIVISORE&&a.n===sents.length&&sents[a.i]&&(!a.s||frammento(book.pars,sents[a.i].p,sents[a.i].o,a.s.length)===a.s))return a.i;
+  return Math.max(0,Math.min(sents.length-1,trova(a,book.pars,segCorrente())));
+}
+function capitoloDi(i){let t=""; for(const c of capitoli){if(c.i>i)break; t=c.t;} return t;}
+function inBreve(t,n){return t.length<=n?t:t.slice(0,n).replace(/\s+\S*$/,"")+"…";}
+const segAperti=()=>tocEl.style.display==="block"&&$("tocCard").classList.contains("segni");
+function segScheda(si){
+  $("tocCard").classList.toggle("segni",si);
+  $("schCap").setAttribute("aria-selected",String(!si)); $("schSegni").setAttribute("aria-selected",String(si));
+  const n=segniDi(book.key).length; $("schSegni").textContent="Segnalibri"+(n?" ("+n+")":"");
+  if(si){segMostra(); $("segni").scrollTop=0;}
+}
+function segQui(){ // il pulsante dice quale frase si segna: mentre legge, cambia con la voce
+  const gia=segniDi(book.key).some(s=>segFrase(s)===idx);
+  $("segAddT").textContent=gia?"Questo punto è già segnato":"Aggiungi questo punto";
+  $("segAddQui").textContent=inBreve(sents[idx].t,70);
+  if(gia)$("segAdd").setAttribute("aria-disabled","true"); else $("segAdd").removeAttribute("aria-disabled");
+}
+function segMostra(){
+  const l=segniDi(book.key).map(s=>({s,i:segFrase(s)})).sort((a,b)=>a.i-b.i||a.s.q-b.s.q), box=$("segLista");
+  $("schSegni").textContent="Segnalibri"+(l.length?" ("+l.length+")":"");
+  $("segVuoto").style.display=l.length?"none":"";
+  box.innerHTML="";
+  l.forEach(({s,i})=>{
+    const d=document.createElement("div"); d.className="segRiga"; d.setAttribute("role","listitem"); d.dataset.q=s.q;
+    d.innerHTML='<button class="segVai" type="button"><span class="segT"></span><span class="segD"></span></button>'+
+      '<button class="segAz segPenna" type="button"><svg class="ico" aria-hidden="true"><use href="#i-matita"/></svg></button>'+
+      '<button class="segAz segVia" type="button" aria-label="Elimina il segnalibro"><svg class="ico" aria-hidden="true"><use href="#i-chiudi"/></svg></button>';
+    const q=new Date(s.q), anno=q.getFullYear()!==new Date().getFullYear();
+    d.querySelector(".segT").textContent=inBreve(sents[i].t,110);
+    d.querySelector(".segD").textContent=[capitoloDi(i),sents[i].page?"pag.\u00a0"+sents[i].page:"",q.toLocaleDateString("it-IT",{day:"numeric",month:"short",...(anno?{year:"numeric"}:{})}).replace(/ /g,"\u00a0")].filter(Boolean).join(" · ");
+    if(s.nota){const n=document.createElement("span"); n.className="segN"; n.textContent=s.nota; d.querySelector(".segVai").appendChild(n);}
+    d.querySelector(".segPenna").setAttribute("aria-label",s.nota?"Cambia la nota":"Scrivi una nota");
+    d.querySelector(".segVai").addEventListener("click",()=>vaiAFrase(i));
+    d.querySelector(".segPenna").addEventListener("click",()=>segNota(d,s));
+    d.querySelector(".segVia").addEventListener("click",()=>segTogli(s));
+    box.appendChild(d);
+  });
+  segQui();
+}
+function segNota(d,s){
+  const gia=d.querySelector(".segForm"); if(gia){gia.remove();return;}
+  const f=document.createElement("form"); f.className="segForm"; f.autocomplete="off";
+  f.innerHTML='<input type="text" maxlength="200" placeholder="Una nota breve" aria-label="Nota del segnalibro"><button class="chip on" type="submit">Salva</button>';
+  const inp=f.querySelector("input"), k=book.key; inp.value=s.nota||"";
+  f.addEventListener("submit",e=>{
+    e.preventDefault();
+    const l=segniDi(k), x=l.find(y=>y.q===s.q); if(!x)return;
+    x.nota=inp.value.trim(); if(!x.nota)delete x.nota;
+    if(salvaSegni(k,l))segMostra();
+  });
+  d.appendChild(f); inp.focus();
+}
+function segTogli(s){
+  const k=book.key;
+  if(!salvaSegni(k,segniDi(k).filter(x=>x.q!==s.q)))return;
+  segMostra(); $("segAdd").focus({preventScroll:true});
+  toast("Segnalibro eliminato.",6000,{testo:"Annulla",fn:()=>{
+    const l=segniDi(k); if(!l.some(x=>x.q===s.q)){l.push(s); salvaSegni(k,l);}
+    if(book&&book.key===k&&segAperti())segMostra();
+  }});
+}
+$("segAdd").addEventListener("click",()=>{
+  const l=segniDi(book.key), i=idx, s=sents[i];
+  if(l.some(x=>segFrase(x)===i)){toast("Questo punto è già tra i segnalibri.");return;}
+  if(l.length>=300){toast("Ci sono già 300 segnalibri in questo libro: eliminane qualcuno.",4000);return;}
+  let q=Date.now(); while(l.some(x=>x.q===q))q++;
+  /* t e c servono solo a chi legge la copia di sicurezza: qui valgono la frase e il capitolo veri */
+  l.push({q,t:inBreve(s.t,110),c:capitoloDi(i),a:{v:DIVISORE,i,n:sents.length,p:s.p,o:s.o,s:frammento(book.pars,s.p,s.o)}});
+  if(!salvaSegni(book.key,l))return;
+  segMostra(); toast("Segnalibro aggiunto. Con la matita puoi scriverci una nota.",3500);
+  const d=$("segLista").querySelector('[data-q="'+q+'"]'); if(d){const r=d.getBoundingClientRect(),b=$("segni").getBoundingClientRect(); if(r.top<b.top||r.bottom>b.bottom)$("segni").scrollTop+=r.top-b.top-b.height/3;}
+});
+$("schCap").addEventListener("click",()=>segScheda(false));
+$("schSegni").addEventListener("click",()=>segScheda(true));
 
 /* ⏹ chiude la lettura del tutto: nell'APK spegne anche servizio e notifica */
 $("stopBtn").addEventListener("click",()=>{
@@ -5715,6 +6219,125 @@ reader.addEventListener("click",e=>{
   if(playing){stopSpeech();speak(t);}
   else avvia(t);
 });
+
+/* ============================== copia di sicurezza ============================== */
+/* Un file .json leggibile: tutto quello che si perderebbe cambiando telefono, tranne i testi.
+   Ripristinare UNISCE e non cancella mai: segnalibri e pronunce si sommano, del punto di
+   lettura vince il più recente, delle statistiche il numero più alto. */
+const COPIA_TIPO="copia-lettore";
+function chiaviDi(pre){const v=[]; try{for(let k=0;k<localStorage.length;k++){const c=localStorage.key(k); if(c.startsWith(pre))v.push(c.slice(pre.length));}}catch(e){} return v;}
+const leggiJson=k=>{try{return JSON.parse(localStorage.getItem(k)||"null");}catch(e){return null;}};
+async function creaCopia(){
+  const posizioni={}, segni={};
+  chiaviDi("lettore:pos:").forEach(k=>{posizioni[k]={pos:+posNuda(k)||0,anc:leggiJson("lettore:anc:"+k)};});
+  chiaviDi("lettore:segni:").forEach(k=>{const l=segniDi(k); if(l.length)segni[k]=l;});
+  let st=null;
+  if(CAP){try{const s=await CAP.LetturaService.stats(); st={totale:s.totale||0,oggi:s.oggi||0,libri:s.libri||0,giorno:chiaveGiorno()};}catch(e){}}
+  else{const j=leggiJson("lettore:stats")||{}; st={totale:j.tot||0,oggi:j.oggi||0,libri:j.libri||0,giorno:j.giorno||""};}
+  return {tipo:COPIA_TIPO,v:1,quando:new Date().toISOString(),impostazioni:leggiJson("lettore:settings")||{},
+    libri:recenti().map(r=>({key:r.key,name:r.name,numPages:r.numPages||0,frasi:r.frasi||0,quando:r.quando||0})),posizioni,segni,statistiche:st};
+}
+function copiaQuando(){
+  const q=+(leggiJson("lettore:copia")||0);
+  $("copiaQ").textContent=q?" Ultima copia: "+new Date(q).toLocaleDateString("it-IT",{day:"numeric",month:"long",year:"numeric"})+".":"";
+}
+async function salvaCopia(){
+  const testo=JSON.stringify(await creaCopia(),null,1), nome="Lettore copia "+chiaveGiorno()+".json";
+  let esito="salvata";
+  if(CAP){
+    try{esito=(await CAP.LetturaService.salvaCopia({nome,testo})).esito;}catch(e){esito="errore";}
+  }else try{
+    const a=document.createElement("a"), u=URL.createObjectURL(new Blob([testo],{type:"application/json"}));
+    a.href=u; a.download=nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),60000);
+  }catch(e){esito="errore";}
+  if(esito==="annullata")return;
+  if(esito!=="salvata"){toast("Non sono riuscito a salvare la copia: riprova scegliendo un'altra cartella.",6000);return;}
+  try{localStorage.setItem("lettore:copia",String(Date.now()));}catch(e){}
+  copiaQuando();
+  toast(CAP?"Copia salvata. Per cambiare telefono, tienila su Drive o mandatela per posta.":"Copia scaricata: «"+nome+"».",6000);
+}
+const testoOk=(s,n)=>typeof s==="string"&&s.length>0&&s.length<=n;
+const ancoraOk=a=>!!a&&["v","i","n","p","o"].every(k=>Number.isFinite(a[k]))&&(a.s===undefined||typeof a.s==="string")&&a.i>=0&&a.n>0;
+/* unisce una copia (oggetto già letto) a quello che c'è; restituisce quanto ha aggiunto */
+function unisciCopia(c){
+  const fatto={libri:0,segni:0,pron:0,pos:0}, qui=[], ogg=x=>x&&typeof x==="object"&&!Array.isArray(x)?x:{}, lista=x=>Array.isArray(x)?x:[];
+  /* pronunce e impostazioni */
+  const s=ogg(c.impostazioni);
+  lista(s.pron).forEach(r=>{
+    if(!r||!testoOk(r.da,200)||typeof r.a!=="string"||r.a.length>400||pron.length>=100||pron.some(x=>x.da.toLowerCase()===r.da.toLowerCase()))return;
+    pron=[...pron,{da:r.da,a:r.a}]; fatto.pron++;
+  });
+  if(s.rate>=.5&&s.rate<=3)rate=+s.rate;
+  if(s.pause>=.3&&s.pause<=3)pausa=+s.pause;
+  if(s.fs>=.8&&s.fs<=1.6)fs=+s.fs;
+  if(s.lh>=1.3&&s.lh<=2.4)lh=+s.lh;
+  if(["","light","dark","sepia","black"].includes(s.tema))tema=s.tema;
+  if(!voiceName&&testoOk(s.voiceName,200)){voiceName=s.voiceName; voceUri=testoOk(s.voceUri,300)?s.voceUri:null;}
+  saveSettings();
+  /* punti di lettura */
+  const P=ogg(c.posizioni);
+  Object.keys(P).forEach(k=>{
+    const x=ogg(P[k]), pos=x.pos, anc=ancoraOk(x.anc)&&x.anc.i===pos?x.anc:null;
+    if(!testoOk(k,600)||!Number.isInteger(pos)||pos<0||(playing&&book&&book.key===k))return;
+    const mia=posNuda(k), qm=+(ogg(leggiJson("lettore:anc:"+k)).q||0), qs=anc?+anc.q||0:0;
+    if(mia!==null&&!(+mia<5&&pos>+mia)&&!(qm&&qs>qm))return; // appena cominciato qui, oppure la copia è più fresca
+    if(mia!==null&&+mia===pos)return;
+    try{
+      if(anc)localStorage.setItem("lettore:anc:"+k,JSON.stringify(anc)); else localStorage.removeItem("lettore:anc:"+k);
+      localStorage.setItem("lettore:pos:"+k,String(pos)); fatto.pos++; qui.push(k);
+    }catch(e){}
+  });
+  /* segnalibri: q è il nome; lo stesso punto segnato due volte resta uno */
+  const G=ogg(c.segni);
+  Object.keys(G).forEach(k=>{
+    if(!testoOk(k,600))return;
+    const l=segniDi(k); let n=0, note=0;
+    lista(G[k]).forEach(x=>{
+      if(!x||!Number.isFinite(x.q)||x.q<=0||!ancoraOk(x.a))return;
+      const nota=testoOk(x.nota,400)?x.nota:"", gia=l.find(y=>y.q===x.q||(y.a.s&&y.a.s===x.a.s&&y.a.p===x.a.p));
+      if(gia){if(nota&&!gia.nota){gia.nota=nota;note++;} return;}
+      if(l.length>=300)return;
+      l.push({q:x.q,t:String(x.t||"").slice(0,120),c:String(x.c||"").slice(0,120),a:x.a,...(nota?{nota}:{})}); n++;
+    });
+    if((n||note)&&salvaSegni(k,l))fatto.segni+=n;
+  });
+  /* i libri che qui non ci sono: in fondo allo scaffale, da riaprire col loro file */
+  const l=recenti(), nuovi=lista(c.libri).filter(r=>r&&testoOk(r.key,600)&&testoOk(r.name,400)&&!l.some(x=>x.key===r.key))
+    .filter((r,i,v)=>v.findIndex(x=>x.key===r.key)===i).sort((a,b)=>(+b.quando||0)-(+a.quando||0)).slice(0,Math.max(0,200-l.length))
+    .map(r=>({key:r.key,name:r.name,numPages:+r.numPages||0,frasi:+r.frasi||0,quando:+r.quando||0,cover:null,senza:true}));
+  if(nuovi.length){saveRecenti([...l,...nuovi]); fatto.libri=nuovi.length;}
+  /* statistiche */
+  const st=ogg(c.statistiche), num=x=>Number.isFinite(x)&&x>0?Math.min(x,1e9):0, oggi=st.giorno===chiaveGiorno()?num(st.oggi):0;
+  if(CAP){try{CAP.LetturaService.unisciStat({totale:num(st.totale),libri:num(st.libri),oggi}).then(renderStats,()=>{});}catch(e){}}
+  else try{
+    const j=leggiJson("lettore:stats")||{};
+    j.tot=Math.max(j.tot||0,num(st.totale)); j.libri=Math.max(j.libri||0,num(st.libri));
+    if(oggi){j.oggi=Math.max(j.giorno===chiaveGiorno()?j.oggi||0:0,oggi); j.giorno=chiaveGiorno();}
+    localStorage.setItem("lettore:stats",JSON.stringify(j));
+  }catch(e){}
+  /* e adesso si vede tutto */
+  applicaAspetto(); opzSync(); rateEtichetta(); pauseEtichetta(); etaAggiorna();
+  if(CAP){
+    try{CAP.LetturaService.salta({a:-1,rate:rate,leggi:false,chiave:book?book.key:""}).catch(()=>{});}catch(e){}
+    caricaVociApp(true);
+  }else refreshVoices();
+  if(book&&qui.includes(book.key))setIndex(ritrova(book.key),{scroll:true});
+  riconsegna(); renderRecenti(); renderStats(); if(book)riempiContinua();
+  return fatto;
+}
+async function ripristinaCopia(file){
+  let c=null;
+  try{if(file.size<=2e7)c=JSON.parse((await file.text()).replace(/^\uFEFF/,""));}catch(e){}
+  if(!c||c.tipo!==COPIA_TIPO){toast("Questo file non è una copia di sicurezza del Lettore: cerca «Lettore copia» seguito dalla data.",6500);return;}
+  if(!(c.v<=1)){toast("Questa copia viene da una versione più nuova del Lettore: aggiorna l'app e riprova.",6500);return;}
+  const f=unisciCopia(c), n=(x,uno,tanti)=>x?[x+" "+(x===1?uno:tanti)]:[];
+  const v=[...n(f.libri,"libro","libri"),...n(f.pos,"punto di lettura","punti di lettura"),...n(f.segni,"segnalibro","segnalibri"),...n(f.pron,"pronuncia","pronunce")];
+  toast(v.length?"Copia ripristinata: "+v.join(", ")+"."+(f.libri?" Per leggere un libro scegli di nuovo il suo file.":""):"Copia ripristinata: era già tutto qui.",9000);
+}
+$("copiaSalva").addEventListener("click",salvaCopia);
+$("copiaRiprendi").addEventListener("click",()=>$("copiaInput").click());
+$("copiaInput").addEventListener("change",e=>{const f=e.target.files[0]; if(f)ripristinaCopia(f); e.target.value="";});
+copiaQuando();
 
 /* ============================== progress bar ============================== */
 /* Trascinando si vede SOLO dove si atterrerà (barra, % e pagina): il salto
@@ -5777,9 +6400,86 @@ document.addEventListener("keydown",e=>{
   if(e.code==="Space"&&book){e.preventDefault();playBtn.click();}
 });
 
+/* ============================== «Apri con» e «Condividi» (solo nell'app) ============================== */
+/* Il servizio Android copia il file arrivato da File, Gmail, WhatsApp… nella sua memoria
+   provvisoria e lo dice con l'evento {azione:"file"}; chi parte da spento lo chiede con
+   fileInArrivo(). Da lì è come un file scelto a mano: stesso nome e stessa dimensione,
+   quindi stesso segnalibro. */
+const FILE_GUAI={
+  grande:"Questo file è troppo grande per il Lettore (più di 200 MB).",
+  spazio:"Sul telefono non c'è abbastanza spazio per aprire questo file: liberane un po' e riprova.",
+  permesso:"L'altra app non mi lascia leggere questo file. Salvalo sul telefono e aprilo da qui con «Apri».",
+  vuoto:"Questo file è vuoto: forse non è stato scaricato per intero. Riscaricalo e riprova.",
+  sparito:"Non trovo più questo file: forse è stato spostato, o serve internet per scaricarlo.",
+  lettura:"Non sono riuscito a leggere questo file. Se sta su Drive o in una mail, controlla internet e riprova.",
+  niente:"Non è arrivato nessun libro: condividi un file PDF, EPUB, DOCX, FB2 o TXT."
+};
+let fileVisto=0; // l'ultimo arrivo già trattato: evento e domanda iniziale possono dirlo due volte
+function arrivaFile(d){ // la promessa si compie quando il libro è aperto (o si è capito che non si può)
+  if(!d||!(d.id>0)||d.id<fileVisto)return Promise.resolve();
+  if(d.id===fileVisto&&arrivaFile._stato!=="copio")return arrivaFile._corso;
+  fileVisto=d.id; arrivaFile._stato=d.stato;
+  return arrivaFile._corso=accogliFile(d);
+}
+async function accogliFile(d){
+  const f=foglioAperto(), nome=pulisciNome(String(d.nome||"").replace(/\.[^.]+$/,""));
+  if(f)chiudiFoglio(f);
+  if(d.stato==="copio"){toast("Sto ricevendo"+(nome?" «"+nome+"»":" il file")+"…",60000);return;}
+  if(d.stato!=="pronto"){try{CAP.LetturaService.fileRicevuto({id:d.id}).catch(()=>{});}catch(e){} toast(FILE_GUAI[d.motivo]||FILE_GUAI.lettura,7000);return;}
+  const L=CAP.LetturaService, mio=d.id;
+  let file=null;
+  try{
+    const r=await fetch(window.Capacitor.convertFileSrc(d.percorso)); if(!r.ok)throw new Error("risposta "+r.status);
+    file=new File([await r.blob()],d.nome,{type:d.tipo||""});
+    if(!file.size||(d.size>0&&file.size!==d.size))throw new Error("arrivati "+file.size+" byte di "+d.size);
+  }catch(e){console.error(e); file=null;}
+  try{L.fileRicevuto({id:mio}).catch(()=>{});}catch(e){} // la copia provvisoria si può buttare
+  if(mio!==fileVisto)return; // intanto ne è arrivato un altro
+  if(!file){toast(FILE_GUAI.lettura,7000);return;}
+  /* che cosa si stava leggendo, e dove: la pagina può essere rimasta indietro a schermo spento */
+  let fermato="", quale="";
+  try{
+    const p=await Promise.race([L.getPos(),new Promise(r=>setTimeout(()=>r(null),3000))]);
+    if(p&&p.chiave&&p.i>=0){
+      if(book&&p.chiave===book.key){const i=daNativo(p.i,idx); if(i>=0&&i<sents.length&&i!==idx)setIndex(i,{daNativo:true});}
+      else await segnaAltro(p.chiave,p.i);
+      if(p.playing){const r=recenti().find(r=>r.key===p.chiave); fermato=r?"«"+pulisciNome(r.name)+"»":"Il libro di prima"; quale=p.chiave;}
+    }
+  }catch(e){}
+  if(mio!==fileVisto)return;
+  const prima=book;
+  toastEl.classList.remove("show","azione");
+  if(book&&sents.length&&file.name+"|"+file.size===book.key){ // è proprio il libro aperto: non lo si ferma e non lo si rilegge
+    showState("reader"); setIndex(idx,{scroll:true,daNativo:true});
+    toast("«"+book.name+"» era già aperto: sei dove l'avevi lasciato."); return;
+  }
+  await handleFile(file);
+  if(book===prima)accogliFile._no=toastEl.firstChild?toastEl.firstChild.textContent:""; // perché non si è aperto
+  else if(fermato&&quale!==book.key&&mio===fileVisto)
+    toast("Ho aperto «"+book.name+"». "+fermato+" è in pausa: lo ritrovi nella libreria, al punto giusto.",7000);
+}
+/* all'avvio: se l'app è stata aperta PER un file, prima lui (e non il libro di ieri) */
+async function fileAllAvvio(entro){
+  if(!CAP||typeof CAP.LetturaService.fileInArrivo!=="function")return false;
+  let d=null; try{d=await entro(CAP.LetturaService.fileInArrivo(),4000);}catch(e){}
+  if(!d||!(d.id>0))return false;
+  if(d.stato==="copio"){ // un file grande, o che sta scendendo da internet
+    busyMsg.textContent="Sto ricevendo il file…"; showState("busy");
+    const fine=Date.now()+120000;
+    while(d&&d.stato==="copio"&&Date.now()<fine){
+      await new Promise(r=>setTimeout(r,400));
+      if(book)return true; // l'ha già aperto l'evento
+      try{d=await entro(CAP.LetturaService.fileInArrivo(),4000)||d;}catch(e){}
+    }
+  }
+  if(d.stato!=="pronto"){arrivaFile._dopo=d; return false;} // prima il libro di sempre, poi il motivo
+  await arrivaFile(d);
+  return !!book;
+}
+
 /* ============================== boot ============================== */
 (async function(){
-  const l=recenti();
+  const l=recenti().filter(r=>!r.senza);
   if(l.length){ // il caricamento dalla cache può durare secondi: dillo, non mostrare la landing
     showState("busy");
     busyMsg.textContent="Riapro «"+pulisciNome(l[0].name)+"»…";
@@ -5791,6 +6491,7 @@ document.addEventListener("keydown",e=>{
   /* nessuna attesa può bloccare l'avvio: dopo 8 s si va avanti senza */
   const entro=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms))]);
   try{
+    if(await fileAllAvvio(entro))return;
     let posNativa=null;
     if(CAP){try{posNativa=await entro(CAP.LetturaService.getPos().catch(()=>null),4000);}catch(e){}}
     const b=await entro(cachedBook(),8000);
@@ -5810,7 +6511,7 @@ document.addEventListener("keydown",e=>{
       }
       if(posNativa&&typeof posNativa.timer==="number"&&posNativa.timer>0){
         sleepAt=Date.now()+posNativa.timer*1000; sleepChip();
-      }
+      }else if(posNativa&&posNativa.timerCapitolo){sleepCap=true; sleepChip();}
     }else{
       showState("landing");
       if(l.length&&!b)toast("Non sono riuscito a riaprire l'ultimo libro: toccalo nella libreria per riprovare.",6000);
@@ -5822,7 +6523,11 @@ document.addEventListener("keydown",e=>{
   }finally{
     misuraSpazio();
     renderRecenti();
+    alleggerisciTutte();
     renderStats();
+    if(arrivaFile._dopo)arrivaFile(arrivaFile._dopo);
+    else if(accogliFile._no)toast(accogliFile._no,8000); // il file non si è aperto e si è tornati al libro di ieri: lo si dice
+    accogliFile._no="";
   }
 })();
 </script>
