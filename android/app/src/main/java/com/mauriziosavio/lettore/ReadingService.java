@@ -135,6 +135,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
     static void caricaCoda(Context c, List<String> frasi, int[] pagine, int[] pause,
                            int da, float rate, String titolo, int numPages, String chiave,
                            List<String> capT, int[] capI, int[] capP, byte[] copertina) {
+        salvaVelocita(c, rate);
         try {
             synchronized (ReadingService.class) {
                 qFrasi = frasi; qPagine = pagine; qPause = pause; qDa = da;
@@ -176,42 +177,56 @@ public class ReadingService extends MediaBrowserServiceCompat {
         } catch (Throwable ignored) { return ""; }
     }
 
-    /** Segnalibro persistente: scrive pos solo se il libro salvato è quello indicato
-     *  (chiaveReq vuota = nessun controllo, comportamento storico). */
+    /** Segnalibro persistente a servizio senza libro: solo se il libro salvato è quello indicato. */
     private static void scriviSegnalibro(Context c, int a, String chiaveReq) {
         if (a < 0) return;
         try {
             SharedPreferences p = c.getSharedPreferences("lettura", MODE_PRIVATE);
-            if (chiaveReq != null && !chiaveReq.isEmpty()
-                    && !chiaveReq.equals(p.getString("chiave", ""))) return; // libro diverso
-            p.edit().putInt("pos", a).putBoolean("playing", false).apply();
+            if (!chiaveReq.equals(p.getString("chiave", ""))) return; // libro diverso
+            SharedPreferences.Editor e = p.edit().putInt("pos", a).putBoolean("playing", false);
+            if (a != p.getInt("pos", -1)) e.putBoolean("finito", false);
+            e.apply();
         } catch (Throwable ignored) { }
     }
 
-    static void saltaStatica(Context c, int a, float nuovoRate, boolean leggi, String chiaveReq) {
+    /** Risposta a saltaStatica, sul thread principale: ok = il salto riguarda il libro
+     *  che il servizio ha in mano; altrimenti chiave dice quale ha. */
+    interface EsitoSalto { void dico(boolean ok, String chiave); }
+
+    static void saltaStatica(Context c, int a, float nuovoRate, boolean leggi, String chiaveReq, EsitoSalto esito) {
         final String ch = chiaveReq != null ? chiaveReq : "";
         final Context app = c.getApplicationContext() != null ? c.getApplicationContext() : c;
-        ReadingService s = instance;
-        if (s != null) {
-            s.main.post(() -> {
-                try {
-                    if (s.distrutto) { scriviSegnalibro(app, a, ch); return; }
-                    if (!ch.isEmpty()) {
-                        if (s.regia.haLibro()) {
-                            if (!ch.equals(s.chiave)) return; // richiesta per un altro libro: ignorata
-                        } else if (!leggi) {
-                            /* servizio vivo ma senza libro (creato a freddo da Auto):
-                               come a servizio spento, solo il segnalibro persistente */
-                            scriviSegnalibro(app, a, ch);
-                            return;
-                        }
+        salvaVelocita(app, nuovoRate); // la velocità è di chi ascolta, non del libro
+        new Handler(Looper.getMainLooper()).post(() -> {
+            boolean ok = false;
+            try {
+                /* un play appena consegnato e non ancora preso in carico: il salto lo ritocca */
+                synchronized (ReadingService.class) {
+                    if (qNuova && !ch.isEmpty() && ch.equals(qChiave)) {
+                        if (a >= 0) qDa = a;
+                        if (nuovoRate > 0) qRate = nuovoRate;
+                        ok = true;
                     }
-                    s.regia.salta(a, nuovoRate, leggi);
-                } catch (Throwable ignored) { }
-            });
-        } else {
-            scriviSegnalibro(app, a, ch); // servizio spento: aggiorna solo il segnalibro persistente
-        }
+                }
+                ReadingService s = instance;
+                boolean vivo = s != null && !s.distrutto;
+                if (!ok) switch (Regole.salto(ch, vivo ? s.chiave : "", vivo && s.regia.haLibro(), leggi)) {
+                    case APPLICA: s.regia.salta(a, nuovoRate, leggi); ok = true; break;
+                    case SOLO_SEGNALIBRO: scriviSegnalibro(app, a, ch); ok = true; break;
+                    default: break; // un altro libro: il suo segnalibro non si tocca
+                }
+            } catch (Throwable ignored) { }
+            esito.dico(ok, chiaveCorrente());
+        });
+    }
+
+    /** L'ultima velocità voluta, anche cambiata da fermo o a servizio spento: è quella
+     *  con cui si riparte da Auto o dalla notifica. */
+    private static void salvaVelocita(Context c, float r) {
+        if (!(r > 0)) return;
+        try {
+            c.getSharedPreferences("lettura", MODE_PRIVATE).edit().putFloat("rate", r).apply();
+        } catch (Throwable ignored) { }
     }
 
     /** {i, playing, secondi di timer rimasti} — dal servizio vivo con un libro o,
@@ -405,14 +420,19 @@ public class ReadingService extends MediaBrowserServiceCompat {
         }
         @Override public void statParte() { ReadingService.this.statParte(); }
         @Override public void statFerma() { ReadingService.this.statFerma(); }
-        @Override public void libroFinito() { // conta per le statistiche
+        @Override public int chiediFocus() { return ReadingService.this.chiediFocus(); }
+        @Override public void errore(String motivo) {
+            LetturaServicePlugin.emitErrore(motivo, regia.pos(), regia.suona());
+        }
+        @Override public void libroFinito() { // conta per le statistiche, una volta per libro
             try {
                 SharedPreferences p = getSharedPreferences("lettura", MODE_PRIVATE);
-                p.edit().putInt("statLibri", p.getInt("statLibri", 0) + 1).apply();
+                java.util.Set<String> gia = new java.util.HashSet<>(
+                    p.getStringSet("finiti", java.util.Collections.emptySet()));
+                if (!gia.add(chiave)) return;
+                p.edit().putStringSet("finiti", gia)
+                    .putInt("statLibri", p.getInt("statLibri", 0) + 1).apply();
             } catch (Throwable ignored) { }
-        }
-        @Override public void dimenticaVoce() {
-            try { getSharedPreferences("lettura", MODE_PRIVATE).edit().remove("voce").apply(); } catch (Throwable ignored) { }
         }
     };
 
@@ -505,22 +525,10 @@ public class ReadingService extends MediaBrowserServiceCompat {
 
     private void riprendi() { riprendi(-1, 0); }
 
-    /** Prima frase della pagina pg (pagine[] cresce con le frasi: ricerca binaria). */
-    private int frasePerPagina(int pg) {
-        try {
-            if (pagine == null || pagine.length == 0) return -1;
-            int lo = 0, hi = pagine.length - 1, r = -1;
-            while (lo <= hi) {
-                int m = (lo + hi) / 2;
-                if (pagine[m] >= pg) { r = m; hi = m - 1; } else lo = m + 1;
-            }
-            return r >= 0 ? r : pagine.length - 1; // oltre l'ultima pagina: vai in fondo
-        } catch (Throwable ignored) { return -1; }
-    }
-
-    /** Salto che accetta anche una pagina come destinazione (pg>0 vince su a). */
+    /** Salto che accetta anche una pagina come destinazione (pg>0 vince su a). Una pagina
+     *  che non esiste non sposta nulla: si riprende dal segnalibro. */
     private void saltaA(int a, int pg) {
-        if (pg > 0) { int i = frasePerPagina(pg); if (i >= 0) a = i; }
+        if (pg > 0) a = Regole.frasePerPagina(pagine, numPages, pg);
         regia.salta(a, 0, true);
     }
 
@@ -576,12 +584,13 @@ public class ReadingService extends MediaBrowserServiceCompat {
                     pagine = np; pause = nu;
                     title = t; numPages = npg; chiave = ch;
                     if (!ct.isEmpty()) { capTitoli = ct; capFrasi = ci; capPagine = cpg; }
-                    int p = a;
-                    if (pg > 0) { int fi = frasePerPagina(pg); if (fi >= 0) p = fi; }
-                    if (p < 0) {
-                        try { p = getSharedPreferences("lettura", MODE_PRIVATE).getInt("pos", 0); } catch (Throwable ignored) { p = 0; }
-                    }
-                    regia.carica(nf, nu, Math.max(0, Math.min(nf.size() - 1, p)), r);
+                    SharedPreferences pr = getSharedPreferences("lettura", MODE_PRIVATE);
+                    int p = pg > 0 ? Regole.frasePerPagina(np, npg, pg) : a;
+                    boolean daSegno = p < 0;
+                    if (daSegno) p = pr.getInt("pos", 0);
+                    regia.carica(nf, nu, Math.max(0, Math.min(nf.size() - 1, p)),
+                        Regole.velocita(pr.getFloat("rate", 0), r));
+                    if (daSegno && pr.getBoolean("finito", false)) regia.segnaFinito();
                     regia.salta(-1, 0, true);
                 });
             } catch (Throwable ignored) { }
@@ -792,6 +801,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 .putInt("pos", regia.pos())
                 .putString("chiave", chiave)
                 .putBoolean("playing", regia.suona())
+                .putBoolean("finito", regia.finito())
                 // per il catalogo di Android Auto quando il servizio è spento
                 .putString("titolo", title)
                 .putInt("numPages", numPages)
@@ -1045,25 +1055,56 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 else if (wakeLock.isHeld()) wakeLock.release();
             }
         } catch (Throwable ignored) { }
-        try { // focus audio: mette in pausa l'eventuale musica mentre il Lettore legge
+        if (!playing && !regia.attesaFocus()) lasciaFocus(); // in attesa resta prenotato: è il GAIN a risvegliarci
+    }
+
+    /* ---- focus audio: si chiede PRIMA di parlare e si rispetta la risposta ---- */
+
+    private final AudioManager.OnAudioFocusChangeListener ascoltaFocus = this::focusCambiato;
+    private boolean focusPreso = false;
+
+    private int chiediFocus() {
+        try {
             AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-            if (Build.VERSION.SDK_INT >= 26 && am != null) {
-                if (playing) {
-                    if (afr == null) {
-                        afr = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                            .setAudioAttributes(new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_MEDIA)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                            /* il parlato non si "abbassa": meglio la pausa vera */
-                            .setWillPauseWhenDucked(true)
-                            .setOnAudioFocusChangeListener(this::focusCambiato).build();
-                    }
-                    am.requestAudioFocus(afr);
-                } else if (afr != null && !regia.attesaFocus()) {
-                    // in attesaFocus il focus resta prenotato: è il GAIN a risvegliarci
-                    am.abandonAudioFocusRequest(afr);
+            if (am == null) return Regia.Casa.CONCESSO;
+            int r;
+            if (Build.VERSION.SDK_INT >= 26) {
+                if (afr == null) {
+                    afr = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                        .setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                        /* il parlato non si "abbassa": meglio la pausa vera */
+                        .setWillPauseWhenDucked(true)
+                        /* ▶ durante una telefonata: Android ci richiama quando finisce */
+                        .setAcceptsDelayedFocusGain(true)
+                        .setOnAudioFocusChangeListener(ascoltaFocus, main).build();
                 }
+                r = am.requestAudioFocus(afr);
+            } else {
+                r = focusVecchio(am);
             }
+            focusPreso = r != AudioManager.AUDIOFOCUS_REQUEST_FAILED;
+            return r == AudioManager.AUDIOFOCUS_REQUEST_GRANTED ? Regia.Casa.CONCESSO
+                : r == AudioManager.AUDIOFOCUS_REQUEST_DELAYED ? Regia.Casa.DOPO : Regia.Casa.NEGATO;
+        } catch (Throwable t) {
+            return Regia.Casa.CONCESSO; // un telefono strano non deve impedire di leggere
+        }
+    }
+
+    @SuppressWarnings("deprecation") // Android 7: l'unico modo
+    private int focusVecchio(AudioManager am) {
+        return am.requestAudioFocus(ascoltaFocus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void lasciaFocus() {
+        if (!focusPreso) return;
+        focusPreso = false;
+        try {
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            if (Build.VERSION.SDK_INT >= 26) am.abandonAudioFocusRequest(afr);
+            else am.abandonAudioFocus(ascoltaFocus);
         } catch (Throwable ignored) { }
     }
 
@@ -1091,11 +1132,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
         // dopo il salvataggio: via tutte le lambda in coda (parla, avanzamenti, timer, guardia)
         try { main.removeCallbacksAndMessages(null); } catch (Throwable ignored) { }
         try { motore.distruggi(); } catch (Throwable ignored) { }
-        try {
-            if (Build.VERSION.SDK_INT >= 26 && afr != null) {
-                ((AudioManager) getSystemService(AUDIO_SERVICE)).abandonAudioFocusRequest(afr);
-            }
-        } catch (Throwable ignored) { }
+        lasciaFocus();
         try { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); } catch (Throwable ignored) { }
         try { if (session != null) { session.setActive(false); session.release(); } } catch (Throwable ignored) { }
         super.onDestroy();

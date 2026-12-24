@@ -7,18 +7,24 @@ import java.util.List;
 final class CasaFinta implements Regia.Casa {
     final List<String> eventi = new ArrayList<>();
     Regia regia;
-    int segnalibro = -1, libriFiniti = 0, vociDimenticate = 0;
+    int segnalibro = -1, libriFiniti = 0;
+    int focus = CONCESSO; // la risposta di Android
+    /** L'ordine delle mosse che contano per Android: primo piano, focus, voce. */
+    final List<String> mosse = new ArrayList<>();
     boolean statAperta = false;
 
     @Override public void salva() { if (regia != null) segnalibro = regia.pos(); }
     @Override public void evento(String azione, int i, boolean suona) { eventi.add(azione + ":" + i + ":" + suona); }
-    @Override public void aggiorna() { }
+    @Override public void aggiorna() { mosse.add(regia != null && regia.suona() ? "primo piano" : "a riposo"); }
+    @Override public int chiediFocus() { mosse.add("focus"); return focus; }
+    @Override public void errore(String motivo) { eventi.add("errore:" + motivo + ":" + regia.suona()); }
     @Override public void frase(int pos) { }
     @Override public void parola(int pos, int da) { eventi.add("parola:" + pos + ":" + da); }
     @Override public void statParte() { statAperta = true; }
     @Override public void statFerma() { statAperta = false; }
     @Override public void libroFinito() { libriFiniti++; }
-    @Override public void dimenticaVoce() { vociDimenticate++; }
+
+    boolean ha(String evento) { return eventi.contains(evento); }
 
     int quanti(String prefisso) {
         int n = 0;

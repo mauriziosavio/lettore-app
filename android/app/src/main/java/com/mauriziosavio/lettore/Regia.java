@@ -11,6 +11,10 @@ import java.util.List;
  * Tutto gira sul thread principale. "gen" invalida i callback superati: ogni salto,
  * pausa, cambio di voce, velocità o libro lo aumenta, e un id con un gen vecchio non
  * ha più alcun effetto.
+ *
+ * Due regole non si toccano: "suona" significa che la voce esce o sta per uscire
+ * (ogni ripetizione ha un limite, poi pausa con avviso: mai muti con scritto "in
+ * lettura"), e un errore del motore non fa MAI avanzare il testo.
  */
 final class Regia implements MotoreVoce.Ascolto {
 
@@ -23,16 +27,28 @@ final class Regia implements MotoreVoce.Ascolto {
 
     /** Quello che la regia chiede al servizio. */
     interface Casa {
+        int CONCESSO = 1, DOPO = 0, NEGATO = -1;         // esiti di chiediFocus()
+
         void salva();                                    // segnalibro
         void evento(String azione, int i, boolean suona); // verso il JS
-        void aggiorna();                                 // notifica, sessione, wake lock, focus
+        void aggiorna();                                 // primo piano: notifica, sessione, wake lock
+        int chiediFocus();                               // il permesso di farsi sentire
+        void errore(String motivo);                      // la lettura si è fermata per un guasto
         void frase(int pos);                             // questa frase va alla voce
         void parola(int pos, int da);
         void statParte();
         void statFerma();
         void libroFinito();
-        void dimenticaVoce();                            // la voce scelta non funziona
     }
+
+    static final String NIENTE_MOTORE = "motore"; // la sintesi vocale non si avvia o rifiuta tutto
+    static final String NIENTE_VOCE = "voce";     // né la voce scelta né quella di riserva leggono
+    static final String VOCE_MUTA = "muto";       // il motore dice "fatto" senza produrre audio
+    static final String NIENTE_FOCUS = "focus";   // l'audio è occupato (telefonata)
+
+    private static final int ATTESA_MOTORE = 20_000; // per la preparazione
+    private static final int ATTESA_INIZIO = 15_000; // da parla() alla prima notizia
+    private static final int ERRORE_SERVIZIO = -4, ERRORE_RETE = -6, ERRORE_RETE_LENTA = -7; // TextToSpeech.ERROR_*
 
     private final MotoreVoce motore;
     private final Orologio orologio;
@@ -49,8 +65,16 @@ final class Regia implements MotoreVoce.Ascolto {
     private volatile long fineTimer = 0;
     private boolean chiusa = false;
 
+    private volatile boolean finito = false; // letta l'ultima frase: il prossimo ▶ riparte dall'inizio
+
     private int gen = 0;
-    private int errori = 0;
+    private String idVivo;         // il brano da cui aspettiamo notizie: una sola fine per brano
+    private int errori = 0;        // errori di fila con questa voce (3 = non sa parlare)
+    private int erroriRete = 0;    // di cui per la rete (ne bastano 2)
+    private int blocchi = 0;       // volte di fila che il motore si è incantato
+    private boolean ripiegata = false; // in questo play la voce scelta ha già ceduto il posto
+    private boolean inizioVisto = false; // questo motore avvisa quando comincia a parlare
+    private int paroleViste = 0;   // avvisi di parola ricevuti per il brano in corso
     private int tentativi = 0;     // preparazioni del motore fallite di fila (ogni 5 s, max 5)
     private int rifiuti = 0;       // parla() rifiutati di fila (a 5 il motore viene ricreato)
     private int ricreazioni = 0;   // motori ricreati in questo play (max 2)
@@ -64,12 +88,13 @@ final class Regia implements MotoreVoce.Ascolto {
     private final Runnable guardia = this::controllaGuardia;
     private final Runnable sveglia = this::controllaTimer;
     private final Runnable ritenta;
+    private final Runnable troppoLento = this::motoreNonRisponde;
 
     Regia(MotoreVoce motore, Orologio orologio, Casa casa) {
         this.motore = motore;
         this.orologio = orologio;
         this.casa = casa;
-        this.ritenta = () -> { if (!chiusa && !motore.creato()) motore.prepara(); };
+        this.ritenta = () -> { if (!motore.creato()) prepara(); };
         motore.ascolta(this);
     }
 
@@ -81,12 +106,15 @@ final class Regia implements MotoreVoce.Ascolto {
     float rate() { return rate; }
     boolean suona() { return suona; }
     boolean attesaFocus() { return attesaFocus; }
+    boolean finito() { return finito; }
 
     /* ---- comandi ---- */
 
     void prepara() {
         if (chiusa) return;
         orologio.togli(ritenta);
+        orologio.togli(troppoLento);
+        orologio.tra(troppoLento, ATTESA_MOTORE); // un motore che non risponde affatto è come uno che fallisce
         motore.prepara();
     }
 
@@ -97,45 +125,83 @@ final class Regia implements MotoreVoce.Ascolto {
         pause = p;
         rate = r;
         pos = Math.max(0, da);
+        finito = false;
     }
+
+    /** Il libro caricato era già finito l'ultima volta (servizio rinato). */
+    void segnaFinito() { finito = true; }
 
     /** Play con un libro appena consegnato: si riparte puliti. */
     void avviaNuovo() {
         if (chiusa) return;
-        gen++;
-        errori = 0;
-        frasiLampo = 0; lampoPos = -1; lampoStessa = 0;
-        rifiuti = 0;
-        ricreazioni = 0;
-        muteSaltate = 0; primaMuta = -1;
-        tentativi = 0;
-        attesaFocus = false;
-        suona = true;
-        casa.statParte();
+        daCapo();
         casa.salva();
-        if (motore.pronto()) parla();
-        else prepara();
-        casa.evento("stato", pos, true); // conferma subito l'icona ⏸ nel JS
+        parti();
     }
 
     /** a<0 = resta dov'è; r<=0 = invariata; leggi = avvia/continua la voce. */
     void salta(int a, float r, boolean leggi) {
         if (chiusa) return;
-        if (leggi) { ricreazioni = 0; muteSaltate = 0; primaMuta = -1; } // nuovo play voluto: contatori da capo
-        gen++;
-        if (a >= 0) pos = a;
         if (r > 0) rate = r;
-        if (frasi != null && pos >= frasi.size()) pos = frasi.size() - 1;
-        if (leggi || suona) {
-            attesaFocus = false; // riparte per volontà dell'utente: dimentica l'attesa
-            suona = true;
-            casa.statParte();
-            motore.ferma();
-            parla();
-            casa.evento("stato", pos, true);
+        if (frasi == null || frasi.isEmpty()) return; // senza libro non c'è niente da leggere
+        if (leggi) {
+            if (a < 0 && finito) a = 0; // ▶ a libro finito: si ricomincia
+            daCapo();
         }
+        sposta(a);
+        if (leggi || suona) parti();
+        else casa.aggiorna();
         casa.salva();
+    }
+
+    private void sposta(int a) {
+        gen++;
+        idVivo = null;
+        int prima = pos;
+        if (a >= 0) pos = a;
+        if (pos >= frasi.size()) pos = frasi.size() - 1;
+        if (pos != prima) finito = false;
+    }
+
+    /** Un play voluto dall'utente ridà fiducia a tutti: contatori da capo e, se era
+     *  fermo, si riprova anche la voce scelta che la volta prima non parlava. */
+    private void daCapo() {
+        errori = 0; erroriRete = 0;
+        blocchi = 0;
+        rifiuti = 0;
+        ricreazioni = 0;
+        tentativi = 0;
+        muteSaltate = 0; primaMuta = -1;
+        dimenticaLampo();
+        if (ripiegata && !suona) {
+            ripiegata = false;
+            motore.applicaVoce();
+        }
+    }
+
+    private void dimenticaLampo() { frasiLampo = 0; lampoPos = -1; lampoStessa = 0; }
+
+    /** L'unica porta da cui esce la voce: primo piano → focus audio → parola. Durante
+     *  una telefonata il focus viene negato (o promesso per dopo) e non si legge sopra. */
+    private void parti() {
+        gen++;
+        idVivo = null;
+        orologio.togli(guardia);
+        motore.ferma();
+        attesaFocus = false;
+        finito = false;
+        suona = true;
+        casa.statParte();
         casa.aggiorna();
+        int f = casa.chiediFocus();
+        if (f != Casa.CONCESSO) {
+            attesaFocus = f == Casa.DOPO;
+            fermati();
+            if (f == Casa.NEGATO) casa.errore(NIENTE_FOCUS);
+            return;
+        }
+        casa.evento("stato", pos, true); // conferma subito l'icona ⏸ nel JS
+        parla();
     }
 
     void spostati(int delta) {
@@ -147,11 +213,12 @@ final class Regia implements MotoreVoce.Ascolto {
     /** Pausa voluta (utente, timer, scollegamento): niente ripresa automatica. */
     void pausa() {
         attesaFocus = false;
-        pausaInterna();
+        fermati();
     }
 
-    private void pausaInterna() {
+    private void fermati() {
         gen++;
+        idVivo = null;
         suona = false;
         casa.statFerma();
         guardiaScade = 0;
@@ -162,11 +229,17 @@ final class Regia implements MotoreVoce.Ascolto {
         casa.evento("stato", pos, false);
     }
 
+    /** Un guasto a cui non c'è rimedio: pausa col segnalibro al suo posto, e l'utente lo sa. */
+    private void arrenditi(String motivo) {
+        pausa();
+        casa.errore(motivo);
+    }
+
     /** Cambio voce a caldo: la frase corrente riparte con la nuova voce. */
     void voceCambiata() {
-        frasiLampo = 0; // nuova voce, nuova fiducia
-        lampoPos = -1;
-        lampoStessa = 0;
+        dimenticaLampo(); // nuova voce, nuova fiducia
+        errori = 0; erroriRete = 0; blocchi = 0;
+        ripiegata = false;
         motore.applicaVoce();
         if (suona && motore.pronto()) salta(-1, 0, true);
     }
@@ -183,6 +256,7 @@ final class Regia implements MotoreVoce.Ascolto {
         orologio.togli(guardia);
         orologio.togli(sveglia);
         orologio.togli(ritenta);
+        orologio.togli(troppoLento);
         return leggeva;
     }
 
@@ -197,11 +271,11 @@ final class Regia implements MotoreVoce.Ascolto {
     /** Telefonata o navigatore: la voce che legge non va "abbassata" (non si capirebbe),
      *  si ferma tenendo il focus prenotato e riparte da sola. */
     void focusSospeso() {
-        if (suona) { attesaFocus = true; pausaInterna(); }
+        if (suona) { attesaFocus = true; fermati(); }
     }
 
     void focusTornato() {
-        if (attesaFocus) { attesaFocus = false; salta(-1, 0, true); }
+        if (attesaFocus) { attesaFocus = false; parti(); }
     }
 
     /* ---- timer di spegnimento ---- */
@@ -231,92 +305,155 @@ final class Regia implements MotoreVoce.Ascolto {
         if (suona || attesaFocus) pausa();
     }
 
+    /* ---- preparazione del motore ---- */
+
+    @Override
+    public void suPronto(boolean ok) {
+        if (chiusa) return;
+        orologio.togli(troppoLento);
+        if (!ok) { // motore non legato: ritenta fra 5 s (max 5 volte di fila)
+            tentativi++;
+            if (tentativi <= 5) { orologio.tra(ritenta, 5000); return; }
+            tentativi = 0; // il prossimo play riparte da zero
+            if (suona) arrenditi(NIENTE_MOTORE);
+            return;
+        }
+        tentativi = 0;
+        if (suona) parla();
+    }
+
+    private void motoreNonRisponde() {
+        if (chiusa || motore.pronto()) return;
+        motore.chiudi();
+        suPronto(false);
+    }
+
+    /** Stesso oggetto rotto: se ne fa uno nuovo, al massimo due volte per play. */
+    private boolean ricrea() {
+        if (ricreazioni >= 2) return false;
+        ricreazioni++;
+        gen++;
+        idVivo = null;
+        inizioVisto = false;
+        motore.chiudi();
+        prepara();
+        return true;
+    }
+
     /* ---- lettura ---- */
 
     private void parla() {
         if (chiusa || !suona || frasi == null || pos < 0 || pos >= frasi.size()) return;
         if (!motore.creato()) { prepara(); return; } // motore perso: ricrealo, suPronto riparte
-        if (!motore.pronto()) return;
+        if (!motore.pronto()) return; // in preparazione: suPronto riparte
         motore.velocita(rate);
-        String frase = frasi.get(pos);
-        if (!motore.parla(frase, "u" + gen + "-" + pos, true)) {
+        String id = "u" + gen + "-" + pos;
+        if (!motore.parla(frasi.get(pos), id, true)) {
+            /* motore occupato o non ancora legato (tipico a freddo): senza riprovare
+               non arriverebbe MAI un callback e la lettura resterebbe muta */
             rifiuti++;
-            if (rifiuti >= 5 && ricreazioni < 2) { // stesso oggetto rotto: ricrealo (max 2 volte per play)
-                rifiuti = 0;
-                ricreazioni++;
-                gen++;
-                motore.chiudi();
-                prepara();
-                return;
-            }
-            /* motore occupato o non ancora legato (tipico a freddo): senza questo
-               retry non arriverebbe MAI un callback e la lettura resterebbe muta */
-            riprovaTra(800);
+            if (rifiuti < 5) { riprovaTra(800); return; }
+            rifiuti = 0;
+            if (!ricrea()) arrenditi(NIENTE_MOTORE);
             return;
         }
         rifiuti = 0;
+        idVivo = id;
+        paroleViste = 0;
         parlaInizio = orologio.adesso();
-        armaGuardia(frase.length());
+        /* chi non dice mai quando comincia ha bisogno di tutto il tempo della frase */
+        armaGuardia(ATTESA_INIZIO + (inizioVisto ? 0 : 2 * stima(frasi.get(pos), 0, Integer.MAX_VALUE)));
         casa.frase(pos);
     }
 
     private void riprovaTra(long ms) {
         final int g = gen;
+        idVivo = null;
+        orologio.togli(guardia);
         orologio.tra(() -> { if (suona && g == gen) parla(); }, ms);
     }
 
+    private boolean mio(String id) { return suona && id != null && id.equals(idVivo); }
+
     @Override
-    public void suPronto(boolean ok) {
-        if (chiusa) return;
-        if (!ok) { // motore non legato: ritenta fra 5 s (max 5 volte di fila)
-            tentativi++;
-            if (tentativi <= 5) orologio.tra(ritenta, 5000);
-            return;
-        }
-        tentativi = 0;
-        rifiuti = 0;
-        if (suona) parla();
+    public void suInizio(String id) {
+        inizioVisto = true;
+        if (!mio(id)) return;
+        parlaInizio = orologio.adesso();
+        avanza(0);
     }
-
-    private boolean mio(String id) {
-        return suona && frasi != null && id != null && id.equals("u" + gen + "-" + pos);
-    }
-
-    @Override public void suInizio(String id) { }
 
     @Override
     public void suParola(String id, int da) {
-        if (mio(id)) casa.parola(pos, da);
+        if (!mio(id)) return;
+        paroleViste++;
+        avanza(Math.max(0, da));
+        casa.parola(pos, da);
+    }
+
+    /** La voce è viva ed è arrivata al carattere k: la guardia riparte da qui. Se il
+     *  motore racconta le parole basta il tempo delle prossime; altrimenti serve quello
+     *  di tutta la frase, con abbondanza (una riga di cifre dura oltre un minuto). */
+    private void avanza(int k) {
+        String t = frasi.get(pos);
+        armaGuardia(paroleViste >= 2 ? 10_000 + stima(t, k, k + 40)
+                                     : 7_000 + 2 * stima(t, k, Integer.MAX_VALUE));
+    }
+
+    /** Millisecondi per pronunciare t[da, a): le cifre costano molto più delle lettere
+     *  ("1.234.567" è una frase intera). */
+    private long stima(String t, int da, int a) {
+        long ms = 0;
+        for (int i = Math.max(0, da), n = Math.min(t.length(), a); i < n; i++)
+            ms += Character.isDigit(t.charAt(i)) ? 450 : 100;
+        return (long) (ms / Math.max(0.5f, rate));
     }
 
     @Override
     public void suErrore(String id, int codice) {
         if (!mio(id)) return;
-        guardiaScade = 0;
-        orologio.togli(guardia);
         errori++;
-        riprovaTra(errori < 3 ? 700 : 5000); // mai arrendersi: il motore può tornare
+        if (codice == ERRORE_RETE || codice == ERRORE_RETE_LENTA) erroriRete++;
+        if (errori >= 3 || erroriRete >= 2) { cambiaVoce(NIENTE_VOCE); return; }
+        if (codice == ERRORE_SERVIZIO && ricrea()) return;
+        riprovaTra(700);
+    }
+
+    /** La voce in uso non sa leggere questa frase: una volta sola per play si passa alla
+     *  migliore italiana sul dispositivo, dalla stessa frase; se cede anche quella, basta. */
+    private void cambiaVoce(String motivo) {
+        if (!ripiega()) { arrenditi(motivo); return; }
+        riprovaTra(300);
+    }
+
+    private boolean ripiega() {
+        if (ripiegata || !motore.ripiega()) return false;
+        ripiegata = true;
+        errori = 0; erroriRete = 0;
+        blocchi = 0;
+        gen++;
+        idVivo = null;
+        motore.ferma();
+        casa.evento("voceko", pos, suona);
+        return true;
     }
 
     @Override
     public void suFine(String id) {
         if (!mio(id)) return;
-        guardiaScade = 0;
-        orologio.togli(guardia); // il callback è arrivato: guardia a riposo
-        if (troppoInFretta()) {
+        idVivo = null;
+        orologio.togli(guardia);
+        String testo = frasi.get(pos);
+        if (troppoInFretta(testo)) {
             if (lampoPos == pos) lampoStessa++;
             else { lampoPos = pos; lampoStessa = 1; }
-            /* alla 4ª volta di fila della STESSA frase (anche con la voce di sistema)
+            /* alla 4ª volta di fila della STESSA frase (anche con la voce di riserva)
                è davvero vuota per il motore: si prosegue col normale avanzamento */
             if (lampoStessa < 4) {
                 frasiLampo++;
-                if (frasiLampo >= 3) {
-                    /* la voce scelta non produce audio (tipico: voce in rete senza
-                       connessione): torna alla voce di sistema e avvisa il JS */
+                if (frasiLampo >= 3) { // tipico: voce in rete senza connessione
                     frasiLampo = 0;
-                    casa.dimenticaVoce();
-                    motore.voceDiSistema();
-                    casa.evento("voceko", pos, suona);
+                    ripiega();
                 }
                 riprovaTra(900);
                 return;
@@ -328,22 +465,22 @@ final class Regia implements MotoreVoce.Ascolto {
             if (muteSaltate == 0) primaMuta = pos;
             muteSaltate++;
             if (muteSaltate >= 3) {
-                if (primaMuta >= 0 && primaMuta < frasi.size()) pos = primaMuta;
+                pos = primaMuta;
                 muteSaltate = 0; primaMuta = -1;
-                frasiLampo = 0; lampoPos = -1; lampoStessa = 0;
-                pausa();
+                dimenticaLampo();
+                arrenditi(VOCE_MUTA);
                 casa.evento("pos", pos, false);
                 return;
             }
-        } else {
+        } else if (pronunciabile(testo)) {
             muteSaltate = 0; primaMuta = -1; // una frase vera, con audio: tutto in ordine
         }
-        frasiLampo = 0;
-        lampoPos = -1;
-        lampoStessa = 0;
-        errori = 0;
+        dimenticaLampo();
+        errori = 0; erroriRete = 0;
+        blocchi = 0;
         if (pos + 1 >= frasi.size()) {
             suona = false;
+            finito = true;
             casa.statFerma();
             casa.libroFinito();
             casa.salva();
@@ -367,23 +504,29 @@ final class Regia implements MotoreVoce.Ascolto {
         return p != null && i >= 0 && i < p.length ? Math.max(0, p[i]) : 200;
     }
 
-    /** Le voci "in rete" senza connessione dicono subito "finito" SENZA audio:
-     *  se la frase finisce più in fretta di quanto qualunque voce potrebbe
-     *  pronunciarla, è un finto successo. */
-    private boolean troppoInFretta() {
-        int len = frasi.get(pos).length();
-        if (len <= 15) return false; // le frasi cortissime possono finire davvero in fretta
-        long durata = orologio.adesso() - parlaInizio;
-        return durata < Math.max(350, (long) (len * 25 / Math.max(0.5f, rate)));
+    /** Le voci "in rete" senza connessione dicono subito "finito" SENZA audio: se la
+     *  frase finisce più in fretta di quanto qualunque voce potrebbe pronunciarla, è un
+     *  finto successo. Le cortissime ("Sì.") possono finire davvero in fretta, ma non
+     *  in meno di 80 ms. */
+    private boolean troppoInFretta(String testo) {
+        if (!pronunciabile(testo)) return false;
+        int len = testo.length();
+        long minimo = len <= 15 ? 80 : Math.max(350, (long) (len * 25 / Math.max(0.5f, rate)));
+        return orologio.adesso() - parlaInizio < minimo;
     }
 
-    /* Cane da guardia: se la fine non arriva entro il tempo stimato (motore
-       incantato), la frase corrente riparte da sola. */
-    private void armaGuardia(int lunghezza) {
-        long stima = 7000 + (long) (lunghezza * 100 / Math.max(0.5f, rate));
-        guardiaScade = orologio.adesso() + stima;
+    /** Una riga di soli segni ("* * *") è giustamente muta. */
+    private static boolean pronunciabile(String t) {
+        for (int i = 0; i < t.length(); i++) if (Character.isLetterOrDigit(t.charAt(i))) return true;
+        return false;
+    }
+
+    /* Cane da guardia: misura il SILENZIO del motore, non la durata della frase. Si
+       riarma a ogni segno di vita; se scade il motore si è incantato. */
+    private void armaGuardia(long ms) {
+        guardiaScade = orologio.adesso() + ms;
         orologio.togli(guardia);
-        orologio.tra(guardia, stima);
+        orologio.tra(guardia, ms);
     }
 
     private void controllaGuardia() {
@@ -392,7 +535,10 @@ final class Regia implements MotoreVoce.Ascolto {
         if (resto > 1000) { orologio.tra(guardia, resto); return; } // sveglia in anticipo
         guardiaScade = 0;
         gen++; // l'eventuale callback in ritardo della frase persa non conta più
+        idVivo = null;
         motore.ferma();
-        parla(); // riprova la stessa frase
+        blocchi++;
+        if (blocchi >= 3) cambiaVoce(NIENTE_VOCE); // la frase NON si salta: è la voce che non va
+        else if (blocchi == 1 || !ricrea()) riprovaTra(100);
     }
 }

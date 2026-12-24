@@ -4,40 +4,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-import org.junit.Before;
 import org.junit.Test;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
 /** Il comportamento di fondo della lettura: avanzare, fermarsi, saltare, riprovare. */
-public class RegiaTest {
-    private OrologioFinto orologio;
-    private MotoreFinto motore;
-    private CasaFinta casa;
-    private Regia regia;
-
-    private static List<String> frasi(int n) {
-        List<String> l = new ArrayList<>();
-        for (int i = 0; i < n; i++) l.add("Questa è la frase numero " + i + ", detta con calma.");
-        return l;
-    }
-
-    @Before public void prepara() {
-        orologio = new OrologioFinto();
-        motore = new MotoreFinto(orologio);
-        casa = new CasaFinta();
-        regia = new Regia(motore, orologio, casa);
-        casa.regia = regia;
-    }
-
-    private void leggi(List<String> f, int da) {
-        int[] pause = new int[f.size()];
-        Arrays.fill(pause, 300);
-        regia.carica(f, pause, da, 1f);
-        regia.avviaNuovo();
-    }
+public class RegiaTest extends BancoDiProva {
 
     @Test public void leggeTuttoInOrdineEFinisce() {
         List<String> f = frasi(4);
@@ -107,14 +80,5 @@ public class RegiaTest {
         leggi(f, 0);
         orologio.avanza(120_000);
         assertEquals(Arrays.asList(f.get(0), f.get(2), f.get(3)), motore.testiSentiti());
-    }
-
-    @Test public void motoreCheRifiutaVieneRicreatoAlMassimoDueVolte() {
-        leggi(frasi(3), 0);
-        orologio.avanza(100);
-        motore.parlaAccetta = false;
-        regia.salta(1, 0, true);
-        orologio.avanza(120_000);
-        assertEquals(3, motore.preparazioni); // la prima più due
     }
 }

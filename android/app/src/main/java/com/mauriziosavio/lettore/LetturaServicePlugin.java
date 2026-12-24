@@ -21,7 +21,7 @@ import java.util.List;
 /**
  * Ponte JS ⇄ motore di lettura nativo.
  * JS → nativo: play(coda completa), pause, salta, getPos, stop, timer, voci, setVoce.
- * Nativo → JS: evento "mediaAction" {azione: pos|stato|fine, i, playing}.
+ * Nativo → JS: evento "mediaAction" {azione: pos|stato|fine|parola|voceko|errore, i, playing, chiave}.
  */
 @CapacitorPlugin(name = "LetturaService")
 public class LetturaServicePlugin extends Plugin {
@@ -140,6 +140,23 @@ public class LetturaServicePlugin extends Plugin {
         } catch (Throwable ignored) { }
     }
 
+    /** La lettura non può andare avanti: {azione:"errore", motivo, i, playing, chiave}.
+     *  motivo: "motore" | "voce" | "muto" | "focus" (vedi {@link Regia}). */
+    static void emitErrore(String motivo, int i, boolean playing) {
+        try {
+            LetturaServicePlugin p = instance;
+            if (p != null) {
+                JSObject o = new JSObject();
+                o.put("azione", "errore");
+                o.put("motivo", motivo);
+                o.put("i", i);
+                o.put("playing", playing);
+                o.put("chiave", ReadingService.chiaveCorrente());
+                p.notifyListeners("mediaAction", o);
+            }
+        } catch (Throwable ignored) { }
+    }
+
     /** Karaoke: la voce sta pronunciando la parola che inizia al carattere "da" della frase i. */
     static void emitParola(int i, int da) {
         try {
@@ -221,7 +238,9 @@ public class LetturaServicePlugin extends Plugin {
     }
 
     /** {a: indice (-1 = invariato), rate: opzionale, leggi: true = avvia la voce,
-     *   chiave: opzionale, il libro a cui si riferisce (se diverso da quello nel servizio: ignorato)}. */
+     *   chiave: il libro a cui si riferisce} → {ok, chiave}. ok=false: il servizio non ha in mano
+     *   quel libro (chiave dice quale ha, "" = nessuno) e non è stato toccato nulla; per leggere
+     *   ci vuole play(). Un salta senza chiave, con un libro nel servizio, è sempre rifiutato. */
     @PluginMethod
     public void salta(PluginCall call) {
         try {
@@ -230,9 +249,14 @@ public class LetturaServicePlugin extends Plugin {
                 call.getInt("a", -1),
                 call.getDouble("rate", 0.0).floatValue(),
                 Boolean.TRUE.equals(call.getBoolean("leggi", false)),
-                chiave != null ? chiave : "");
-        } catch (Throwable ignored) { }
-        call.resolve();
+                chiave != null ? chiave : "",
+                (ok, quale) -> {
+                    JSObject o = new JSObject();
+                    o.put("ok", ok);
+                    o.put("chiave", quale);
+                    call.resolve(o);
+                });
+        } catch (Throwable t) { call.resolve(); }
     }
 
     /** Posizione corrente del motore nativo: {i, playing, chiave, timer (secondi rimasti)}. */

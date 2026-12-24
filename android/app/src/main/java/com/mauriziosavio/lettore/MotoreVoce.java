@@ -45,9 +45,10 @@ interface MotoreVoce {
     /** Butta via l'istanza del motore: la prossima prepara() ne crea una nuova. */
     void chiudi();
 
-    /** Applica la voce scelta dall'utente (se ne ha scelta una). */
+    /** Applica la voce scelta dall'utente (se ne ha scelta una), dimenticando il ripiego. */
     void applicaVoce();
 
-    /** Torna alla voce di sistema per l'italiano. */
-    void voceDiSistema();
+    /** Passa alla migliore voce italiana installata sul dispositivo, diversa da quella
+     *  in uso. false = non ce n'è un'altra. La scelta dell'utente resta salvata. */
+    boolean ripiega();
 }

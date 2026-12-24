@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.ToLongFunction;
 
 /**
  * Un motore vocale di fantasia che si comporta come TextToSpeech: coda propria,
@@ -21,11 +22,17 @@ final class MotoreFinto implements MotoreVoce {
 
     final OrologioFinto orologio;
     Ascolto ascolto;
+    CasaFinta casa;
     Function<String, Sorte> copione = t -> Sorte.NORMALE;
     boolean nascePronto = true;      // l'esito della preparazione
     boolean parlaAccetta = true;
     boolean diceInizio = true;
-    long msCarattere = MS_CARATTERE;
+    boolean diceParole = false;      // un avviso ogni parola
+    boolean haRiserva = true;        // c'è un'altra voce italiana sul dispositivo
+    boolean preparaRisponde = true;  // false = onInit non arriva mai
+    boolean fineDoppia = false;      // onDone consegnato due volte
+    /** Quanto dura un carattere: le righe di numeri sono molto più lente. */
+    ToLongFunction<String> msCarattere = t -> MS_CARATTERE;
 
     /** I brani che si sono SENTITI (audio uscito), in ordine. */
     final List<Brano> sentiti = new ArrayList<>();
@@ -58,7 +65,7 @@ final class MotoreFinto implements MotoreVoce {
         preparazioni++;
         final int n = preparazioni;
         orologio.tra(() -> {
-            if (!creato || n != preparazioni) return;
+            if (!creato || n != preparazioni || !preparaRisponde) return;
             if (!nascePronto) { creato = false; ascolto.suPronto(false); return; }
             pronto = true;
             ascolto.suPronto(true);
@@ -71,9 +78,10 @@ final class MotoreFinto implements MotoreVoce {
         if (!parlaAccetta || !pronto) return false;
         if (svuota) azzera();
         consegnati.add(testo);
+        if (casa != null) casa.mosse.add("voce");
         Brano b = new Brano();
         b.testo = testo; b.id = id;
-        b.durata = (long) (testo.length() * msCarattere / velocita);
+        b.durata = (long) (testo.length() * msCarattere.applyAsLong(testo) / velocita);
         coda.add(b);
         orologio.tra(this::prossimo, 1);
         return true;
@@ -97,7 +105,16 @@ final class MotoreFinto implements MotoreVoce {
         sentiti.add(b);
         if (diceInizio) ascolto.suInizio(b.id);
         if (g != giro || s == Sorte.BLOCCATA) return;
-        poi(g, b.durata, () -> { concludi(); ascolto.suFine(b.id); });
+        if (diceParole) for (int k = 0; k < b.testo.length(); k++) {
+            final int da = k;
+            if (k == 0 || b.testo.charAt(k - 1) == ' ')
+                poi(g, b.durata * k / b.testo.length(), () -> ascolto.suParola(b.id, da));
+        }
+        poi(g, b.durata, () -> {
+            concludi();
+            ascolto.suFine(b.id);
+            if (fineDoppia) ascolto.suFine(b.id);
+        });
     }
 
     private void concludi() { corrente = null; orologio.tra(this::prossimo, 1); }
@@ -109,5 +126,9 @@ final class MotoreFinto implements MotoreVoce {
     @Override public void ferma() { ferme++; azzera(); }
     @Override public void chiudi() { azzera(); creato = false; pronto = false; }
     @Override public void applicaVoce() { voce = "scelta"; }
-    @Override public void voceDiSistema() { voce = "sistema"; }
+    @Override public boolean ripiega() {
+        if (!haRiserva || voce.equals("riserva")) return false;
+        voce = "riserva";
+        return true;
+    }
 }

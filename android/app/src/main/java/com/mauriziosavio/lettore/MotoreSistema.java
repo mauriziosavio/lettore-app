@@ -5,7 +5,10 @@ import android.media.AudioAttributes;
 import android.os.Handler;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -19,6 +22,7 @@ final class MotoreSistema implements MotoreVoce {
     private Ascolto ascolto;
     private TextToSpeech tts;
     private boolean pronto = false;
+    private String ripiego = ""; // voce di riserva in uso perché la scelta non parla
     private boolean finito = false; // servizio distrutto: non si crea più nulla
 
     MotoreSistema(Context c, Handler main) {
@@ -46,8 +50,7 @@ final class MotoreSistema implements MotoreVoce {
                     return;
                 }
                 try {
-                    try { mio.setLanguage(Locale.ITALIAN); } catch (Throwable ignored) { }
-                    applicaVoce(); // la voce italiana scelta dall'utente, se ne ha salvata una
+                    usaVoce();
                     mio.setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
@@ -113,18 +116,60 @@ final class MotoreSistema implements MotoreVoce {
 
     @Override
     public void applicaVoce() {
+        ripiego = "";
+        usaVoce();
+    }
+
+    /** La voce di riserva se si è ripiegato, altrimenti quella scelta dall'utente. */
+    private void usaVoce() {
         try {
             if (tts == null) return;
-            String nome = contesto.getSharedPreferences("lettura", Context.MODE_PRIVATE).getString("voce", "");
-            if (nome == null || nome.isEmpty()) return;
-            for (android.speech.tts.Voice v : tts.getVoices()) {
-                if (nome.equals(v.getName())) { tts.setVoice(v); break; }
-            }
+            tts.setLanguage(Locale.ITALIAN); // base di partenza: anche per chi non ha scelto
+            String nome = !ripiego.isEmpty() ? ripiego : scelta();
+            if (!nome.isEmpty()) imposta(nome);
         } catch (Throwable ignored) { }
     }
 
+    private String scelta() {
+        String n = contesto.getSharedPreferences("lettura", Context.MODE_PRIVATE).getString("voce", "");
+        return n != null ? n : "";
+    }
+
+    private boolean imposta(String nome) {
+        try {
+            java.util.Set<Voice> tutte = tts.getVoices();
+            if (tutte != null) for (Voice v : tutte)
+                if (nome.equals(v.getName())) return tts.setVoice(v) == TextToSpeech.SUCCESS;
+        } catch (Throwable ignored) { }
+        return false;
+    }
+
     @Override
-    public void voceDiSistema() {
-        try { if (tts != null) tts.setLanguage(Locale.ITALIAN); } catch (Throwable ignored) { }
+    public boolean ripiega() {
+        try {
+            if (tts == null) return false;
+            Voice v = tts.getVoice();
+            String inUso = v != null ? v.getName() : scelta();
+            Voci.Voce altra = Voci.ripiego(elenco(tts), inUso);
+            if (altra == null || !imposta(altra.nome)) return false;
+            ripiego = altra.nome; // vale anche se il motore viene ricreato
+            return true;
+        } catch (Throwable t) { return false; }
+    }
+
+    /** Le voci del motore nella forma che serve a {@link Voci}. */
+    static List<Voci.Voce> elenco(TextToSpeech t) {
+        List<Voci.Voce> l = new ArrayList<>();
+        java.util.Set<Voice> tutte = null;
+        try { tutte = t.getVoices(); } catch (Throwable ignored) { }
+        if (tutte != null) for (Voice v : tutte) {
+            try {
+                l.add(new Voci.Voce(v.getName(), v.getLocale() != null ? v.getLocale().getLanguage() : "",
+                    v.getQuality(), v.getLatency(), v.isNetworkConnectionRequired(),
+                    v.getFeatures() != null
+                        && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)));
+            } catch (Throwable ignored) { }
+        }
+        return l;
     }
 }
