@@ -164,6 +164,7 @@ final class PonteVoci implements VociNaturali.Casa {
                 for (Voci.Voce v : motore) if (v.italiana())
                     b.append("\n  ").append(v.nome).append(v.daScaricare ? " (da scaricare)" : "").append(v.rete ? " (in rete)" : "");
             } catch (Throwable t) { b.append("\nGuasto: ").append(t); }
+            b.append('\n').append(PonteLettore.di(contesto).dettagli());
             b.append("\nScelta: ").append(scelta()).append("\nIn uso: ").append(ReadingService.voceInUso());
             JSObject o = new JSObject();
             o.put("testo", b.toString());

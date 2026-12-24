@@ -3,8 +3,8 @@ name: Emulatore
 # «Apri con», copia di sicurezza e timer su un Android vero: solo quando cambiano queste prove.
 on:
   push:
-    branches: ['lavoro/funzioni']
-    paths: ['prova-emulatore/**', '.github/workflows/emulatore.yml']
+    branches: ['lavoro/**']
+    paths: ['prova-emulatore/**', '.github/workflows/emulatore.yml', 'android/**', 'www/**']
 
 permissions:
   contents: read

@@ -191,15 +191,17 @@
   #contPlay .pa{display:none} html.suona #contPlay .pl{display:none} html.suona #contPlay .pa{display:block}
 
   /* il consiglio delle voci naturali: uno solo, finché non lo si usa o lo si toglie */
+  /* testo a tutta larghezza, ✕ nell'angolo, pulsante sotto: a ogni larghezza e carattere niente va a capo da solo */
   #vnConsiglio{
-    display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; margin:16px 0 0; padding:12px 10px 12px 16px;
+    position:relative; display:flex; flex-direction:column; align-items:flex-start; gap:12px; margin:16px 0 0; padding:16px 56px 16px 16px;
     border-radius:var(--r-l); background:var(--accent-soft);
   }
+  #vnConsiglio>button:last-child{position:absolute; top:4px; right:4px}
   #vnConsiglio[hidden]{display:none}
-  #vnConsiglio p{flex:1 1 11rem; min-width:0; margin:0; font-size:.84rem; line-height:1.4; color:var(--muted)}
+  #vnConsiglio p{margin:0; font-size:.84rem; line-height:1.4; color:var(--muted)}
   #vnConsiglio p b{display:block; font-size:.98rem; color:var(--ink); font-weight:650}
   #vnVai{border:0; border-radius:999px; min-height:44px; padding:0 16px; font-size:.9rem; font-weight:650; cursor:pointer; background:var(--accent); color:var(--accent-ink)}
-  #vnNo{margin-left:auto; border:0; background:none; color:var(--muted); width:44px; height:44px; font-size:1rem; cursor:pointer; border-radius:50%}
+  #vnNo{border:0; background:none; color:var(--muted); width:44px; height:44px; font-size:1rem; cursor:pointer; border-radius:50%}
 
   #dropZone{
     border:1.5px dashed var(--line-2); border-radius:var(--r-l);
