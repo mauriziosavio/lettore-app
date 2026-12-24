@@ -34,6 +34,16 @@ final class Brani {
         return a > da + 1 && Character.isHighSurrogate(t.charAt(a - 1)) ? a - 1 : a;
     }
 
+    /** Da dove riprendere dopo un'interruzione alla parola k: dall'ultimo segno di
+     *  punteggiatura vicino, se no dall'inizio di quella parola. */
+    static int ripresa(String t, int k) {
+        k = Math.min(k, t.length() - 1);
+        while (k > 0 && !Character.isWhitespace(t.charAt(k - 1))) k--;
+        for (int j = k; j > 1 && k - j < 60; j--)
+            if (Character.isWhitespace(t.charAt(j - 1)) && ",;:.!?…)—–".indexOf(t.charAt(j - 2)) >= 0) return j;
+        return Math.max(0, k);
+    }
+
     /** Il primo carattere utile da k in poi: lo spazio del taglio non si legge. */
     static int prossimo(String t, int k) {
         while (k < t.length() && Character.isWhitespace(t.charAt(k))) k++;

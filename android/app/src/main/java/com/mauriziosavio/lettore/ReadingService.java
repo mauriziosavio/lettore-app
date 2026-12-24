@@ -53,15 +53,20 @@ public class ReadingService extends MediaBrowserServiceCompat {
     private static final String CHANNEL_ID = "lettura";
     private static final int NOTIFICATION_ID = 1;
     private static final String RADICE = "radice";
+    private static final String RADICE_CARTELLE = "radice:cartelle"; // per chi alla radice vuole solo cartelle (Auto)
+    private static final String RADICE_RECENTE = "radice:recente";   // per il "riprendi" del sistema dopo un riavvio
+    private static final String LIBRO_ID = "libro";
     private static final String CAPITOLI_ID = "capitoli";
     private static final String PAGINE_ID = "pagine";
-    private static final int PAG_GRUPPO = 50; // pagine per cartella nell'elenco di Auto
+    private static final int GRUPPO = 50; // pagine o capitoli per cartella nell'elenco di Auto
     private static final String LIBRO_FILE = "libro.json";
     static final String AZ_PLAY = "com.mauriziosavio.lettore.PLAY";
     static final String AZ_PAUSE = "com.mauriziosavio.lettore.PAUSE";
     static final String AZ_NEXT = "com.mauriziosavio.lettore.NEXT";
     static final String AZ_PREV = "com.mauriziosavio.lettore.PREV";
     static final String AZ_STOP = "com.mauriziosavio.lettore.STOP";
+    static final String AZ_CERCA = "com.mauriziosavio.lettore.CERCA";
+    private static final String ANDROID_AUTO = "com.google.android.projection.gearhead";
 
     private static volatile ReadingService instance;
 
@@ -74,6 +79,8 @@ public class ReadingService extends MediaBrowserServiceCompat {
     private static String qTitolo = "Lettore";
     private static int qNumPages;
     private static String qChiave = "";
+    private static String qVersione = "";
+    private static boolean qFermo = false; // pausa premuta prima che il servizio nascesse
     private static List<String> qCapT;
     private static int[] qCapI;
     private static int[] qCapP;
@@ -90,6 +97,8 @@ public class ReadingService extends MediaBrowserServiceCompat {
     private static final java.util.concurrent.atomic.AtomicInteger GEN_SALVA =
         new java.util.concurrent.atomic.AtomicInteger(0);
 
+    private static volatile long suDisco = 0; // impronta del libro già scritto in libro.json
+
     private final Handler main = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wakeLock;
     private MediaSessionCompat session;
@@ -102,6 +111,13 @@ public class ReadingService extends MediaBrowserServiceCompat {
     private int[] pause;
     private int numPages = 0;
     private volatile String chiave = "";
+    private volatile String versione = "";
+    private int posFredda = 0, paginaFredda = 0; // segnalibro, finché non c'è un libro in memoria
+    private boolean inRipresa = false;
+    private int caricamento = 0;     // ogni pausa, stop o libro nuovo annulla la ripresa in corso dal disco
+    private int posPrima = -1;       // dov'era la lettura prima dell'ultimo salto da Auto
+    private CollegamentoAuto auto;
+    private String metaMostrati = ""; // per non ripubblicare metadati uguali
     private String title = "Lettore";
     private int ultimaPagina = -1;
     private long statInizio = 0;   // statistiche: da quando sta leggendo questa sessione
@@ -125,7 +141,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
         @Override public void onReceive(Context c, Intent i) {
             try {
                 if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(i.getAction())
-                        && (regia.suona() || regia.attesaFocus())) main.post(regia::pausa);
+                        && (regia.suona() || regia.attesaFocus())) main.post(ReadingService.this::pausa);
             } catch (Throwable ignored) { }
         }
     };
@@ -134,19 +150,26 @@ public class ReadingService extends MediaBrowserServiceCompat {
 
     static void caricaCoda(Context c, List<String> frasi, int[] pagine, int[] pause,
                            int da, float rate, String titolo, int numPages, String chiave,
-                           List<String> capT, int[] capI, int[] capP, byte[] copertina) {
+                           String versione, List<String> capT, int[] capI, int[] capP, byte[] copertina) {
         salvaVelocita(c, rate);
         try {
             synchronized (ReadingService.class) {
                 qFrasi = frasi; qPagine = pagine; qPause = pause; qDa = da;
                 qRate = rate; qTitolo = titolo; qNumPages = numPages; qChiave = chiave;
                 qCapT = capT; qCapI = capI; qCapP = capP; qCopertina = copertina;
+                qVersione = versione != null ? versione : "";
+                qFermo = false;
                 qNuova = true;
             }
             ReadingService s = instance;
             if (s != null) {
                 s.main.post(s::sincronizza);
             }
+            avvia(c);
+        } catch (Throwable ignored) { }
+    }
+
+    private static void avvia(Context c) {
             try {
                 /* anche col servizio vivo: se è vivo solo perché "bound" da Android Auto
                    diventa "started" e non muore allo scollegamento. onStartCommand senza
@@ -154,18 +177,39 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 Intent i = new Intent(c, ReadingService.class);
                 ContextCompat.startForegroundService(c, i);
             } catch (Throwable ignored) { }
-        } catch (Throwable ignored) { }
+    }
+
+    interface EsitoRiprendi { void dico(boolean serve); }
+
+    /** ▶ senza riconsegnare il libro, se è già in mano al servizio nella stessa versione. */
+    static void riprendiStatica(Context c, String chiave, String versione, int a, float rate, EsitoRiprendi esito) {
+        salvaVelocita(c, rate);
+        new Handler(Looper.getMainLooper()).post(() -> {
+            boolean serve = true;
+            try {
+                ReadingService s = instance;
+                if (s != null && !s.distrutto && s.regia.haLibro()
+                        && Regole.giaInMano(chiave, versione, s.chiave, s.versione)) {
+                    avvia(c);
+                    s.regia.salta(Regole.daDove(a, true, s.regia.finito(), s.regia.pos()), rate, true);
+                    serve = false;
+                }
+            } catch (Throwable ignored) { }
+            esito.dico(serve);
+        });
     }
 
     /** Pausa dal JS: con servizio spento è un no-op (nessuna pausa "pendente"). */
     static void pausaStatica() {
         ReadingService s = instance;
         if (s != null) s.main.post(() -> {
+            s.caricamento++;
             /* servizio vivo ma senza libro e fermo (nato a freddo da Auto/SystemUI):
                niente da mettere in pausa, e un evento "stato" con i=0 sposterebbe il JS */
             if (!s.regia.haLibro() && !s.regia.suona() && !s.regia.attesaFocus()) return;
-            s.regia.pausa();
+            s.pausa();
         });
+        else synchronized (ReadingService.class) { qFermo = qNuova; } // play e pausa prima che nascesse
     }
 
     /** Chiave del libro caricato nel servizio (vuota se nessuno): accompagna ogni evento verso il JS. */
@@ -177,11 +221,13 @@ public class ReadingService extends MediaBrowserServiceCompat {
         } catch (Throwable ignored) { return ""; }
     }
 
-    /** Segnalibro persistente a servizio senza libro: solo se il libro salvato è quello indicato. */
+    /** Segnalibro persistente a servizio senza libro: quello del libro indicato, e quello
+     *  della ripresa solo se il libro salvato è lo stesso. */
     private static void scriviSegnalibro(Context c, int a, String chiaveReq) {
         if (a < 0) return;
         try {
             SharedPreferences p = c.getSharedPreferences("lettura", MODE_PRIVATE);
+            c.getSharedPreferences("segnalibri", MODE_PRIVATE).edit().putInt(chiaveReq, a).apply();
             if (!chiaveReq.equals(p.getString("chiave", ""))) return; // libro diverso
             SharedPreferences.Editor e = p.edit().putInt("pos", a).putBoolean("playing", false);
             if (a != p.getInt("pos", -1)) e.putBoolean("finito", false);
@@ -271,11 +317,13 @@ public class ReadingService extends MediaBrowserServiceCompat {
     /** Salva la voce scelta e, se il servizio è vivo, la applica subito. */
     static void impostaVoce(Context c, String nome) {
         try {
-            c.getSharedPreferences("lettura", MODE_PRIVATE).edit()
-                .putString("voce", nome == null ? "" : nome).apply();
+            String n = nome == null ? "" : nome;
+            SharedPreferences p = c.getSharedPreferences("lettura", MODE_PRIVATE);
+            boolean cambia = Regole.voceDaCambiare(n, MotoreSistema.scelta(c), voceInUso());
+            p.edit().putString("voce", n).apply();
+            ReadingService s = instance;
+            if (cambia && s != null) s.main.post(s.regia::voceCambiata);
         } catch (Throwable ignored) { }
-        ReadingService s = instance;
-        if (s != null) s.main.post(s.regia::voceCambiata);
     }
 
     /** La voce con cui il servizio sta leggendo ("" = servizio spento o motore senza elenco). */
@@ -320,16 +368,29 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 getSystemService(NotificationManager.class).createNotificationChannel(ch);
             }
         } catch (Throwable ignored) { }
+        try { // prima ancora di avere un libro in memoria si sa già quale si riprenderebbe
+            SharedPreferences p = getSharedPreferences("lettura", MODE_PRIVATE);
+            String t = p.getString("titolo", "");
+            if (t != null && !t.isEmpty()) title = t;
+            numPages = p.getInt("numPages", 0);
+            posFredda = p.getInt("pos", 0);
+            paginaFredda = p.getInt("pagina", 0);
+        } catch (Throwable ignored) { }
+        auto = new CollegamentoAuto(this, () -> main.post(this::aggiornaMetadata));
         try {
             session = new MediaSessionCompat(this, "lettore");
             session.setCallback(new MediaSessionCompat.Callback() {
                 @Override public void onPlay() { main.post(ReadingService.this::riprendi); }
-                @Override public void onPause() { main.post(regia::pausa); }
+                @Override public void onPause() { main.post(ReadingService.this::pausa); }
                 @Override public void onStop() { main.post(ReadingService.this::fermaTutto); }
                 @Override public void onSkipToNext() { main.post(() -> regia.spostati(1)); }
                 @Override public void onSkipToPrevious() { main.post(() -> regia.spostati(-1)); }
                 @Override public void onPlayFromMediaId(String mediaId, android.os.Bundle extras) {
                     // "riprendi" = segnalibro; "cap:N" = dalla frase N; "pag:N" = dalla pagina N
+                    if ("torna".equals(mediaId)) {
+                        main.post(() -> riprendi(posPrima, 0));
+                        return;
+                    }
                     int a = -1, pg = 0;
                     try {
                         if (mediaId != null && mediaId.startsWith("cap:"))
@@ -341,31 +402,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
                     main.post(() -> riprendi(da, dp));
                 }
                 @Override public void onPlayFromSearch(String query, android.os.Bundle extras) {
-                    // "Ehi Google, riprendi la lettura" — o "leggi pagina 120", o un titolo di capitolo
-                    int a = -1, pg = 0;
-                    try {
-                        if (query != null && !query.trim().isEmpty()) {
-                            java.util.regex.Matcher m = java.util.regex.Pattern
-                                .compile("pagina\\s*(\\d{1,5})", java.util.regex.Pattern.CASE_INSENSITIVE)
-                                .matcher(query);
-                            if (m.find()) {
-                                pg = Integer.parseInt(m.group(1));
-                            } else {
-                                caricaCapitoliDaPrefs();
-                                if (capTitoli != null) {
-                                    String q = query.toLowerCase(Locale.ITALIAN).trim();
-                                    for (int k = 0; k < capTitoli.size(); k++) {
-                                        if (capTitoli.get(k).toLowerCase(Locale.ITALIAN).contains(q)) {
-                                            a = capFrasi != null && k < capFrasi.length ? capFrasi[k] : -1;
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } catch (Throwable ignored) { }
-                    final int da = a, dp = pg;
-                    main.post(() -> riprendi(da, dp)); // senza indicazioni: dal segnalibro
+                    main.post(() -> cerca(query));
                 }
                 @Override public void onCustomAction(String action, android.os.Bundle extras) {
                     if ("CHIUDI".equals(action)) main.post(ReadingService.this::fermaTutto);
@@ -376,6 +413,8 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 session.setSessionActivity(PendingIntent.getActivity(this, 10, apri,
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
             } catch (Throwable ignored) { }
+            pubblicaStato(); // con uno stato nullo Android scarta i tasti ▶ di cuffie e volante
+            aggiornaMetadata();
             session.setActive(true);
             setSessionToken(session.getSessionToken()); // Android Auto trova i comandi da qui
         } catch (Throwable t) {
@@ -399,13 +438,64 @@ public class ReadingService extends MediaBrowserServiceCompat {
         try {
             String az = intent != null ? intent.getAction() : null;
             if (AZ_PLAY.equals(az)) { riprendi(); return START_NOT_STICKY; }
-            if (AZ_PAUSE.equals(az)) { regia.pausa(); return START_NOT_STICKY; }
+            if (Intent.ACTION_MEDIA_BUTTON.equals(az)) { // ▶ da cuffie o Bluetooth, anche ad app spenta
+                refresh(); // startForeground entro 5 secondi, qualunque tasto sia
+                androidx.media.session.MediaButtonReceiver.handleIntent(session, intent);
+                main.postDelayed(this::chiudiSeInutile, 4000);
+                return START_NOT_STICKY;
+            }
+            if (AZ_CERCA.equals(az)) {
+                refresh();
+                cerca(intent.getStringExtra(android.app.SearchManager.QUERY));
+                return START_NOT_STICKY;
+            }
+            if (AZ_PAUSE.equals(az)) { pausa(); return START_NOT_STICKY; }
             if (AZ_NEXT.equals(az)) { regia.spostati(1); return START_NOT_STICKY; }
             if (AZ_PREV.equals(az)) { regia.spostati(-1); return START_NOT_STICKY; }
             if (AZ_STOP.equals(az)) { fermaTutto(); return START_NOT_STICKY; }
         } catch (Throwable ignored) { }
         sincronizza();
         return START_NOT_STICKY;
+    }
+
+    /** "Ehi Google, riprendi la lettura" — o "leggi pagina 120", o un titolo di capitolo. */
+    private void cerca(String query) {
+        int a = -1, pg = 0;
+        try {
+            if (query != null && !query.trim().isEmpty()) {
+                java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("pagina\\s*(\\d{1,5})", java.util.regex.Pattern.CASE_INSENSITIVE)
+                    .matcher(query);
+                if (m.find()) {
+                    pg = Integer.parseInt(m.group(1));
+                } else {
+                    caricaCapitoliDaPrefs();
+                    if (capTitoli != null) {
+                        String q = query.toLowerCase(Locale.ITALIAN).trim();
+                        for (int k = 0; k < capTitoli.size(); k++) {
+                            if (capTitoli.get(k).toLowerCase(Locale.ITALIAN).contains(q)) {
+                                a = capFrasi != null && k < capFrasi.length ? capFrasi[k] : -1;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) { }
+        riprendi(a, pg); // senza indicazioni: dal segnalibro
+    }
+
+    /** Un tasto che non ha fatto partire nulla non deve lasciare servizio e notifica accesi. */
+    private void chiudiSeInutile() {
+        if (distrutto || regia.haLibro() || inRipresa) return;
+        fermaTutto();
+    }
+
+    /** Pausa voluta: annulla anche un libro che si sta ancora ricaricando dal disco. */
+    private void pausa() {
+        caricamento++;
+        inRipresa = false;
+        regia.pausa();
     }
 
     /* ============ la casa della regia: quello che lei decide, qui succede ============ */
@@ -419,6 +509,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
         @Override public void aggiorna() { refresh(); }
         @Override public void frase(int pos) {
             try {
+                versaStat();
                 preparaSegmenti(regia.frasi().get(pos)); // Auto sfoglia la frase a schermate, insieme alla voce
                 aggiornaMetadata(); // su Auto/orologio si vede la frase che sta leggendo
                 if (pagineCorrente() != ultimaPagina) refresh();
@@ -472,12 +563,17 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 try { chiavePrima = getSharedPreferences("lettura", MODE_PRIVATE).getString("chiave", ""); }
                 catch (Throwable ignored) { }
             }
-            boolean senzaCopertina = false;
+            boolean senzaCopertina = false, fermo = false;
             boolean viaCopertina = false;
             synchronized (ReadingService.class) {
                 nuova = qNuova;
                 if (nuova) {
-                    regia.carica(qFrasi, qPause, qDa, qRate);
+                    fermo = qFermo;
+                    qFermo = false;
+                    boolean stesso = regia.haLibro() && chiave.equals(qChiave);
+                    regia.carica(qFrasi, qPause, Regole.daDove(qDa, stesso, regia.finito(), regia.pos()), qRate);
+                    versione = qVersione;
+                    if (!stesso) posPrima = -1;
                     pagine = qPagine; pause = qPause;
                     title = qTitolo; numPages = qNumPages;
                     chiave = qChiave != null ? qChiave : "";
@@ -497,13 +593,16 @@ public class ReadingService extends MediaBrowserServiceCompat {
             }
             consumaTimerPendente(); // timer chiesto a servizio ancora freddo
             if (nuova) {
+                caricamento++;
+                inRipresa = false;
                 try { // la copertina consegnata dal JS diventa l'album art
                     if (copertinaBytes != null) copertina =
                         android.graphics.BitmapFactory.decodeByteArray(copertinaBytes, 0, copertinaBytes.length);
                 } catch (Throwable ignored) { }
                 salvaLibroSuDisco(regia.frasi(), pagine, pause, regia.rate(), title, numPages, chiave,
-                    capTitoli, capFrasi, capPagine, copertinaBytes, viaCopertina);
-                regia.avviaNuovo();
+                    versione, capTitoli, capFrasi, capPagine, copertinaBytes, viaCopertina);
+                if (fermo) salva();
+                else regia.avviaNuovo();
             }
         } catch (Throwable ignored) { }
         refresh();
@@ -526,7 +625,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
 
     /** Stop vero e proprio: come pausa, ma la notifica sparisce e il servizio muore. */
     private void fermaTutto() {
-        try { regia.pausa(); } catch (Throwable ignored) { }
+        try { pausa(); } catch (Throwable ignored) { }
         try { regia.timer(0); } catch (Throwable ignored) { }
         try { stopForeground(true); } catch (Throwable ignored) { }
         try { stopSelf(); } catch (Throwable ignored) { }
@@ -540,7 +639,32 @@ public class ReadingService extends MediaBrowserServiceCompat {
      *  che non esiste non sposta nulla: si riprende dal segnalibro. */
     private void saltaA(int a, int pg) {
         if (pg > 0) a = Regole.frasePerPagina(pagine, numPages, pg);
+        ricordaDovEro(a, regia.pos());
         regia.salta(a, 0, true);
+    }
+
+    /** Prima di un salto da Auto (capitolo, pagina, voce capita male): il catalogo offre
+     *  «Torna dov'eri». */
+    private void ricordaDovEro(int a, int ora) {
+        if (a < 0 || a == ora) return;
+        posPrima = ora;
+        try { notifyChildrenChanged(LIBRO_ID); notifyChildrenChanged(RADICE); } catch (Throwable ignored) { }
+    }
+
+    /** Non c'è niente da riprendere: lo si dice e si chiude, invece di restare lì muti. */
+    private void nienteDaRiprendere(int mia) {
+        if (distrutto || mia != caricamento || regia.haLibro()) return;
+        inRipresa = false;
+        refresh(); // startForeground dovuto dopo startForegroundService, anche per chiudere subito
+        try {
+            if (session != null) session.setPlaybackState(new PlaybackStateCompat.Builder()
+                .setState(PlaybackStateCompat.STATE_ERROR, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 0f)
+                .setErrorMessage(PlaybackStateCompat.ERROR_CODE_APP_ERROR,
+                    "Nessun libro da riprendere: aprilo nel Lettore").build());
+        } catch (Throwable ignored) { }
+        LetturaServicePlugin.emitErrore("libro", -1, false);
+        try { stopForeground(true); } catch (Throwable ignored) { }
+        stopSelf();
     }
 
     /** Play senza libro in memoria: se il JS non l'ha ancora consegnato,
@@ -554,10 +678,12 @@ public class ReadingService extends MediaBrowserServiceCompat {
             else startService(i);
         } catch (Throwable ignored) { }
         if (regia.haLibro()) { saltaA(a, pg); return; }
+        final int mia = ++caricamento;
+        inRipresa = true;
         new Thread(() -> {
             try {
                 java.io.File f = new java.io.File(getFilesDir(), LIBRO_FILE);
-                if (!f.exists()) return;
+                if (!f.exists()) { main.post(() -> nienteDaRiprendere(mia)); return; }
                 byte[] b = new byte[(int) f.length()];
                 try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
                     int off = 0, n;
@@ -568,7 +694,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 org.json.JSONArray fr = o.getJSONArray("frasi");
                 final List<String> nf = new ArrayList<>(fr.length());
                 for (int i = 0; i < fr.length(); i++) nf.add(fr.getString(i));
-                if (nf.isEmpty()) return;
+                if (nf.isEmpty()) { main.post(() -> nienteDaRiprendere(mia)); return; }
                 org.json.JSONArray jpg = o.optJSONArray("pagine");
                 final int[] np = new int[jpg != null ? jpg.length() : 0];
                 for (int i = 0; i < np.length; i++) np[i] = jpg.getInt(i);
@@ -579,6 +705,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 final String t = o.optString("titolo", "Lettore");
                 final int npg = o.optInt("numPages", 0);
                 final String ch = o.optString("chiave", "");
+                final String ve = o.optString("versione", "");
                 org.json.JSONArray jc = o.optJSONArray("capitoli");
                 final List<String> ct = new ArrayList<>();
                 final int[] ci = new int[jc != null ? jc.length() : 0];
@@ -590,21 +717,26 @@ public class ReadingService extends MediaBrowserServiceCompat {
                     cpg[i] = x.optInt("p", 0);
                 }
                 main.post(() -> {
-                    if (distrutto) return;
+                    if (distrutto || mia != caricamento) return; // intanto è arrivata una pausa o un altro comando
+                    inRipresa = false;
                     if (regia.haLibro()) { saltaA(a, pg); return; } // nel frattempo è arrivato dal JS
                     pagine = np; pause = nu;
-                    title = t; numPages = npg; chiave = ch;
+                    title = t; numPages = npg; chiave = ch; versione = ve;
                     if (!ct.isEmpty()) { capTitoli = ct; capFrasi = ci; capPagine = cpg; }
                     SharedPreferences pr = getSharedPreferences("lettura", MODE_PRIVATE);
                     int p = pg > 0 ? Regole.frasePerPagina(np, npg, pg) : a;
                     boolean daSegno = p < 0;
-                    if (daSegno) p = pr.getInt("pos", 0);
+                    String chPrefs = pr.getString("chiave", "");
+                    int segno = Regole.posizioneAFreddo(ch, chPrefs, pr.getInt("pos", 0),
+                        getSharedPreferences("segnalibri", MODE_PRIVATE).getInt(ch, 0));
+                    if (daSegno) p = segno;
+                    else ricordaDovEro(p, segno);
                     regia.carica(nf, nu, Math.max(0, Math.min(nf.size() - 1, p)),
                         Regole.velocita(pr.getFloat("rate", 0), r));
-                    if (daSegno && pr.getBoolean("finito", false)) regia.segnaFinito();
+                    if (daSegno && ch.equals(chPrefs) && pr.getBoolean("finito", false)) regia.segnaFinito();
                     regia.salta(-1, 0, true);
                 });
-            } catch (Throwable ignored) { }
+            } catch (Throwable t) { main.post(() -> nienteDaRiprendere(mia)); } // file rovinato
         }).start();
     }
 
@@ -612,17 +744,21 @@ public class ReadingService extends MediaBrowserServiceCompat {
      *  lettura può ripartire da Auto o dalla notifica ad app spenta. */
     private void salvaLibroSuDisco(final List<String> f, final int[] pg, final int[] pa,
                                    final float r, final String t, final int np, final String ch,
+                                   final String ve,
                                    final List<String> ct, final int[] ci, final int[] cp,
                                    final byte[] cop, final boolean viaCopertina) {
         final java.io.File dir = getFilesDir();
         final Context app = getApplicationContext();
         final int mia = GEN_SALVA.incrementAndGet();
+        final long imp = Regole.impronta(f, pg, pa, ct, ci, cp, cop, ch, ve, t, String.valueOf(np));
+        if (imp == suDisco) return; // pausa e ripresa: sul disco c'è già (la velocità sta nelle prefs)
         try { SCRITTORE.execute(() -> {
             /* la cancellazione della copertina del libro precedente non va persa anche
                se questo salvataggio è superato (l'ordine del thread unico la preserva) */
             if (cop == null && viaCopertina) {
                 try { new java.io.File(dir, COPERTINA_FILE).delete(); } catch (Throwable ignored) { }
             }
+            suDisco = 0; // da qui i file possono essere a metà
             if (mia != GEN_SALVA.get()) return; // superato da un salvataggio più nuovo
             try { // copertina in un file suo: bitmap pronta anche a servizio freddo
                 if (cop != null) {
@@ -653,10 +789,12 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 }
                 o.put("frasi", af); o.put("pagine", apg); o.put("pause", apa);
                 o.put("capitoli", ac);
-                o.put("rate", r); o.put("titolo", t); o.put("numPages", np); o.put("chiave", ch);
+                o.put("rate", r); o.put("titolo", t); o.put("numPages", np); o.put("chiave", ch); o.put("versione", ve);
                 try { // copia leggera per il catalogo di Auto a servizio freddo
-                    app.getSharedPreferences("lettura", MODE_PRIVATE).edit()
+                    /* file a parte: le prefs del segnalibro si riscrivono intere a ogni frase */
+                    app.getSharedPreferences("catalogo", MODE_PRIVATE).edit()
                         .putString("capitoli", ac.toString()).apply();
+                    app.getSharedPreferences("lettura", MODE_PRIVATE).edit().remove("capitoli").apply();
                 } catch (Throwable ignored) { }
                 java.io.File tmp = new java.io.File(dir, LIBRO_FILE + ".tmp");
                 try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
@@ -664,9 +802,11 @@ public class ReadingService extends MediaBrowserServiceCompat {
                     out.flush();
                     out.getFD().sync();
                 }
-                tmp.renameTo(new java.io.File(dir, LIBRO_FILE));
+                if (tmp.renameTo(new java.io.File(dir, LIBRO_FILE))) suDisco = imp;
                 if (!distrutto) {
                     try { notifyChildrenChanged(RADICE); } catch (Throwable ignored) { }
+                    try { notifyChildrenChanged(RADICE_CARTELLE); } catch (Throwable ignored) { }
+                    try { notifyChildrenChanged(LIBRO_ID); } catch (Throwable ignored) { }
                     try { notifyChildrenChanged(CAPITOLI_ID); } catch (Throwable ignored) { }
                     try { notifyChildrenChanged(PAGINE_ID); } catch (Throwable ignored) { }
                 }
@@ -678,14 +818,31 @@ public class ReadingService extends MediaBrowserServiceCompat {
 
     @Override
     public BrowserRoot onGetRoot(String clientPackageName, int clientUid, android.os.Bundle rootHints) {
-        return new BrowserRoot(RADICE, null); // nessun contenuto sensibile: catalogo aperto
+        boolean mio = clientUid == android.os.Process.myUid() || clientUid == android.os.Process.SYSTEM_UID;
+        if (!mio && !Regole.clienteAmmesso(clientPackageName)) return null;
+        if (ANDROID_AUTO.equals(clientPackageName)) auto.catalogoAperto();
+        try {
+            if (rootHints != null) {
+                if (rootHints.getBoolean(BrowserRoot.EXTRA_RECENT)) {
+                    android.os.Bundle b = new android.os.Bundle();
+                    b.putBoolean(BrowserRoot.EXTRA_RECENT, true);
+                    return new BrowserRoot(RADICE_RECENTE, b);
+                }
+                int tipi = rootHints.getInt(
+                    androidx.media.utils.MediaConstants.BROWSER_ROOT_HINTS_KEY_ROOT_CHILDREN_SUPPORTED_FLAGS, 0);
+                if (tipi == MediaBrowserCompat.MediaItem.FLAG_BROWSABLE) return new BrowserRoot(RADICE_CARTELLE, null);
+            }
+        } catch (Throwable ignored) { }
+        return new BrowserRoot(RADICE, null);
     }
 
     /** A servizio appena nato (bind di Auto) i capitoli arrivano dalla copia nelle prefs. */
     private void caricaCapitoliDaPrefs() {
         try {
             if (capTitoli != null) return;
-            String s = getSharedPreferences("lettura", MODE_PRIVATE).getString("capitoli", "");
+            String s = getSharedPreferences("catalogo", MODE_PRIVATE).getString("capitoli", "");
+            if (s == null || s.isEmpty()) // scritti da una versione precedente
+                s = getSharedPreferences("lettura", MODE_PRIVATE).getString("capitoli", "");
             if (s == null || s.isEmpty()) return;
             org.json.JSONArray jc = new org.json.JSONArray(s);
             if (jc.length() == 0) return;
@@ -702,23 +859,30 @@ public class ReadingService extends MediaBrowserServiceCompat {
         } catch (Throwable ignored) { }
     }
 
+    private static MediaBrowserCompat.MediaItem voce(String id, String titolo, String sotto, boolean siLegge) {
+        return new MediaBrowserCompat.MediaItem(new MediaDescriptionCompat.Builder()
+            .setMediaId(id).setTitle(titolo).setSubtitle(sotto).build(),
+            siLegge ? MediaBrowserCompat.MediaItem.FLAG_PLAYABLE : MediaBrowserCompat.MediaItem.FLAG_BROWSABLE);
+    }
+
     @Override
     public void onLoadChildren(String parentId, Result<List<MediaBrowserCompat.MediaItem>> result) {
         List<MediaBrowserCompat.MediaItem> items = new ArrayList<>();
         try {
-            if (CAPITOLI_ID.equals(parentId)) {
-                // l'indice del libro, sfogliabile dallo schermo dell'auto
+            if (CAPITOLI_ID.equals(parentId) || parentId.startsWith("cgrp:")) {
+                // l'indice del libro, sfogliabile dallo schermo dell'auto: a gruppi, se è lungo
                 caricaCapitoliDaPrefs();
-                if (capTitoli != null) {
-                    for (int k = 0; k < capTitoli.size(); k++) {
+                int n = capTitoli != null ? capTitoli.size() : 0;
+                if (CAPITOLI_ID.equals(parentId) && n > GRUPPO) {
+                    for (int da = 0; da < n; da += GRUPPO)
+                        items.add(voce("cgrp:" + da, "Capitoli " + (da + 1) + " – " + Math.min(n, da + GRUPPO),
+                            capTitoli.get(da), false));
+                } else {
+                    int da = parentId.startsWith("cgrp:") ? Integer.parseInt(parentId.substring(5)) : 0;
+                    for (int k = da; k < Math.min(n, da + GRUPPO); k++) {
                         int fi = capFrasi != null && k < capFrasi.length ? capFrasi[k] : 0;
                         int pg = capPagine != null && k < capPagine.length ? capPagine[k] : 0;
-                        MediaDescriptionCompat d = new MediaDescriptionCompat.Builder()
-                            .setMediaId("cap:" + fi)
-                            .setTitle(capTitoli.get(k))
-                            .setSubtitle(pg > 0 ? "Pagina " + pg : null)
-                            .build();
-                        items.add(new MediaBrowserCompat.MediaItem(d, MediaBrowserCompat.MediaItem.FLAG_PLAYABLE));
+                        items.add(voce("cap:" + fi, capTitoli.get(k), pg > 0 ? "Pagina " + pg : null, true));
                     }
                 }
                 result.sendResult(items);
@@ -726,78 +890,51 @@ public class ReadingService extends MediaBrowserServiceCompat {
             }
             if (PAGINE_ID.equals(parentId) || parentId.startsWith("pgrp:")) {
                 // l'elenco delle pagine: diretto se poche, a gruppi da 50 se tante
-                SharedPreferences pp = getSharedPreferences("lettura", MODE_PRIVATE);
-                int np = numPages > 0 ? numPages : pp.getInt("numPages", 0);
-                int cur = regia.haLibro() ? pagineCorrente() : pp.getInt("pagina", 0);
-                if (PAGINE_ID.equals(parentId) && np > PAG_GRUPPO) {
-                    for (int da = 1; da <= np; da += PAG_GRUPPO) {
-                        int fine = Math.min(np, da + PAG_GRUPPO - 1);
-                        MediaDescriptionCompat d = new MediaDescriptionCompat.Builder()
-                            .setMediaId("pgrp:" + da)
-                            .setTitle("Pagine " + da + " – " + fine)
-                            .setSubtitle(cur >= da && cur <= fine ? "Sei qui" : null)
-                            .build();
-                        items.add(new MediaBrowserCompat.MediaItem(d, MediaBrowserCompat.MediaItem.FLAG_BROWSABLE));
+                int np = numPages, cur = pagineCorrente();
+                if (PAGINE_ID.equals(parentId) && np > GRUPPO) {
+                    for (int da = 1; da <= np; da += GRUPPO) {
+                        int fine = Math.min(np, da + GRUPPO - 1);
+                        items.add(voce("pgrp:" + da, "Pagine " + da + " – " + fine,
+                            cur >= da && cur <= fine ? "Sei qui" : null, false));
                     }
                 } else {
-                    int da = 1, fine = np;
-                    if (parentId.startsWith("pgrp:")) {
-                        try { da = Integer.parseInt(parentId.substring(5)); } catch (Throwable ignored) { }
-                        fine = Math.min(np, da + PAG_GRUPPO - 1);
-                    }
-                    for (int k = da; k <= fine; k++) {
-                        MediaDescriptionCompat d = new MediaDescriptionCompat.Builder()
-                            .setMediaId("pag:" + k)
-                            .setTitle("Pagina " + k)
-                            .setSubtitle(k == cur ? "Sei qui" : null)
-                            .build();
-                        items.add(new MediaBrowserCompat.MediaItem(d, MediaBrowserCompat.MediaItem.FLAG_PLAYABLE));
-                    }
+                    int da = parentId.startsWith("pgrp:") ? Integer.parseInt(parentId.substring(5)) : 1;
+                    for (int k = da; k <= Math.min(np, da + GRUPPO - 1); k++)
+                        items.add(voce("pag:" + k, "Pagina " + k, k == cur ? "Sei qui" : null, true));
                 }
                 result.sendResult(items);
                 return;
             }
-            String t = title;
-            int pg, np = numPages;
-            SharedPreferences p = getSharedPreferences("lettura", MODE_PRIVATE);
-            if (regia.haLibro()) {
-                pg = pagineCorrente();
-            } else { // servizio appena nato (bind di Auto): dati dal segnalibro persistente
-                t = p.getString("titolo", "");
-                np = p.getInt("numPages", 0);
-                pg = p.getInt("pagina", 0);
-            }
             boolean c = regia.haLibro() || new java.io.File(getFilesDir(), LIBRO_FILE).exists();
-            if (c && t != null && !t.isEmpty()) {
+            if (!c || title.isEmpty()) { result.sendResult(items); return; }
+            int pg = pagineCorrente(), np = numPages;
+            if (RADICE_CARTELLE.equals(parentId)) {
+                items.add(voce(LIBRO_ID, "Libro", title, false));
+            } else { // "Riprendi", con la copertina accanto
                 String sotto = pg > 0
                     ? "Riprendi da pagina " + pg + (np > 0 ? " di " + np : "")
                     : "Riprendi la lettura";
-                String capR = capitoloPer(regia.haLibro() ? regia.pos() : p.getInt("pos", 0));
-                if (capR != null) sotto += " · " + capR;
+                String cap = capitoloCorrente();
+                if (cap != null) sotto += " · " + cap;
                 MediaDescriptionCompat.Builder db = new MediaDescriptionCompat.Builder()
-                    .setMediaId("riprendi")
-                    .setTitle(t)
-                    .setSubtitle(sotto);
-                caricaCopertinaSeServe(); // la copertina accanto a "Riprendi" sull'auto
+                    .setMediaId("riprendi").setTitle(title).setSubtitle(sotto);
+                caricaCopertinaSeServe();
                 if (copertina != null) db.setIconBitmap(copertina);
                 items.add(new MediaBrowserCompat.MediaItem(db.build(), MediaBrowserCompat.MediaItem.FLAG_PLAYABLE));
+                int prima = posPrima;
+                if (!RADICE_RECENTE.equals(parentId) && prima >= 0 && regia.haLibro()) {
+                    int[] p = pagine;
+                    items.add(voce("torna", "Torna dov'eri", p != null && prima < p.length && p[prima] > 0
+                        ? "Pagina " + p[prima] : "Prima dell'ultimo salto", true));
+                }
+            }
+            if (RADICE.equals(parentId) || RADICE_CARTELLE.equals(parentId)) {
                 caricaCapitoliDaPrefs();
-                if (capTitoli != null && !capTitoli.isEmpty()) {
-                    MediaDescriptionCompat dc = new MediaDescriptionCompat.Builder()
-                        .setMediaId(CAPITOLI_ID)
-                        .setTitle("Capitoli")
-                        .setSubtitle(capTitoli.size() + (capTitoli.size() == 1 ? " capitolo" : " capitoli"))
-                        .build();
-                    items.add(new MediaBrowserCompat.MediaItem(dc, MediaBrowserCompat.MediaItem.FLAG_BROWSABLE));
-                }
-                if (np > 1) { // salto diretto a una pagina, sfogliando l'elenco
-                    MediaDescriptionCompat dpg = new MediaDescriptionCompat.Builder()
-                        .setMediaId(PAGINE_ID)
-                        .setTitle("Pagine")
-                        .setSubtitle(pg > 0 ? "Sei a pagina " + pg + " di " + np : np + " pagine")
-                        .build();
-                    items.add(new MediaBrowserCompat.MediaItem(dpg, MediaBrowserCompat.MediaItem.FLAG_BROWSABLE));
-                }
+                int n = capTitoli != null ? capTitoli.size() : 0;
+                if (n > 0) items.add(voce(CAPITOLI_ID, "Capitoli", n + (n == 1 ? " capitolo" : " capitoli"), false));
+                if (np > 1) // salto diretto a una pagina, sfogliando l'elenco
+                    items.add(voce(PAGINE_ID, "Pagine",
+                        pg > 0 ? "Sei a pagina " + pg + " di " + np : np + " pagine", false));
             }
         } catch (Throwable ignored) { }
         result.sendResult(items);
@@ -818,6 +955,8 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 .putInt("numPages", numPages)
                 .putInt("pagina", pagineCorrente())
                 .apply();
+            if (!chiave.isEmpty()) // un segnalibro per libro: vedi Regole.posizioneAFreddo
+                getSharedPreferences("segnalibri", MODE_PRIVATE).edit().putInt(chiave, regia.pos()).apply();
         } catch (Throwable ignored) { }
     }
 
@@ -825,6 +964,14 @@ public class ReadingService extends MediaBrowserServiceCompat {
 
     private void statParte() {
         if (statInizio == 0) statInizio = SystemClock.elapsedRealtime();
+    }
+
+    /** Ogni 5 minuti i secondi vanno al sicuro: un processo ucciso non si porta via la
+     *  serata, e a cavallo di mezzanotte ognuno finisce nel suo giorno. */
+    private void versaStat() {
+        if (statInizio == 0 || SystemClock.elapsedRealtime() - statInizio < 5 * 60_000) return;
+        statFerma();
+        statParte();
     }
 
     private void statFerma() {
@@ -846,6 +993,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
     }
 
     private int pagineCorrente() {
+        if (!regia.haLibro()) return paginaFredda;
         int pos = regia.pos();
         return (pagine != null && pos >= 0 && pos < pagine.length) ? pagine[pos] : 0;
     }
@@ -866,7 +1014,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
         } catch (Throwable ignored) { return null; }
     }
 
-    private String capitoloCorrente() { return capitoloPer(regia.pos()); }
+    private String capitoloCorrente() { return capitoloPer(regia.haLibro() ? regia.pos() : posFredda); }
 
     /* ============ notifica / mini-lettore ============ */
 
@@ -939,7 +1087,8 @@ public class ReadingService extends MediaBrowserServiceCompat {
     /** Sullo schermo di Android Auto (e sull'orologio) la riga grande è il titolo
      *  della sessione: mentre legge ci mettiamo la FRASE pronunciata — il "testo
      *  che scorre" più vicino al telefono che i template di Auto permettano.
-     *  La notifica sul telefono non cambia: usa i testi suoi, non questi. */
+     *  Solo quando un'auto è collegata: il mini-lettore del telefono prende il titolo da
+     *  qui, ma lo rilegge solo al cambio pagina, e mostrerebbe una frase vecchia. */
     private void aggiornaMetadata() {
         try {
             if (session == null) return;
@@ -952,7 +1101,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
             if (cap != null) dove = dove.isEmpty() ? cap : dove + " · " + cap;
             String riga1 = title;
             String riga2 = dove.isEmpty() ? (playing ? "Lettura in corso" : "In pausa") : dove;
-            if (playing && frasi != null && pos >= 0 && pos < frasi.size()) {
+            if (auto.collegata() && playing && frasi != null && pos >= 0 && pos < frasi.size()) {
                 String fr = frasi.get(pos);
                 if (fraseSegm != null && segmPos == pos && segmCorrente < fraseSegm.length) {
                     // la schermata corrente della frase, con i puntini di continuazione
@@ -964,16 +1113,39 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 riga1 = fr;
                 riga2 = title + (dove.isEmpty() ? "" : " · " + dove);
             }
+            caricaCopertinaSeServe();
+            /* certe autoradio trattano ogni pubblicazione come un brano nuovo */
+            String nuovi = riga1 + "\n" + riga2 + "\n" + title + "\n" + System.identityHashCode(copertina);
+            if (nuovi.equals(metaMostrati)) return;
+            metaMostrati = nuovi;
             MediaMetadataCompat.Builder mb = new MediaMetadataCompat.Builder()
                 .putString(MediaMetadataCompat.METADATA_KEY_TITLE, riga1)
                 .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, riga2)
                 .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, title);
-            caricaCopertinaSeServe();
-            if (copertina != null) {
-                mb.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, copertina);
-                mb.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, copertina);
-            }
+            if (copertina != null) mb.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, copertina);
             session.setMetadata(mb.build());
+        } catch (Throwable ignored) { }
+    }
+
+    /** Dice ad Android (cuffie, volante, blocco schermo, Auto) se si sta leggendo e quali
+     *  comandi valgono. */
+    private void pubblicaStato() {
+        final boolean playing = regia.suona();
+        try {
+            if (session == null) return;
+            session.setPlaybackState(new PlaybackStateCompat.Builder()
+                .setActions(PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE
+                    | PlaybackStateCompat.ACTION_PLAY_PAUSE | PlaybackStateCompat.ACTION_STOP
+                    | PlaybackStateCompat.ACTION_SKIP_TO_NEXT | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
+                    | PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID
+                    | PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH)
+                /* su Android 13+ il mini-lettore mostra SOLO le azioni della sessione:
+                   "Chiudi" deve stare qui, quello della notifica viene ignorato */
+                .addCustomAction(new PlaybackStateCompat.CustomAction.Builder(
+                    "CHIUDI", "Chiudi", R.drawable.ic_chiudi).build())
+                .setState(playing ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED,
+                    PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, playing ? 1f : 0f)
+                .build());
         } catch (Throwable ignored) { }
     }
 
@@ -987,24 +1159,8 @@ public class ReadingService extends MediaBrowserServiceCompat {
         else sub = playing ? "Lettura in corso" : "In pausa";
         String capNot = capitoloCorrente(); // anche la notifica dice in che capitolo siamo
         if (capNot != null) sub = sub + " · " + capNot;
-        try {
-            if (session != null) {
-                aggiornaMetadata();
-                session.setPlaybackState(new PlaybackStateCompat.Builder()
-                    .setActions(PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE
-                        | PlaybackStateCompat.ACTION_PLAY_PAUSE | PlaybackStateCompat.ACTION_STOP
-                        | PlaybackStateCompat.ACTION_SKIP_TO_NEXT | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
-                        | PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID
-                        | PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH)
-                    /* su Android 13+ il mini-lettore mostra SOLO le azioni della sessione:
-                       "Chiudi" deve stare qui, quello della notifica viene ignorato */
-                    .addCustomAction(new PlaybackStateCompat.CustomAction.Builder(
-                        "CHIUDI", "Chiudi", R.drawable.ic_chiudi).build())
-                    .setState(playing ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED,
-                        PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, playing ? 1f : 0f)
-                    .build());
-            }
-        } catch (Throwable ignored) { }
+        aggiornaMetadata();
+        pubblicaStato();
 
         Notification n = null;
         try {
@@ -1013,7 +1169,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
             NotificationCompat.Builder nb = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle(title)
                 .setContentText(sub)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_notifica)
                 .setContentIntent(pi)
                 .setOngoing(playing)
                 .setOnlyAlertOnce(true)
@@ -1046,7 +1202,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
                     : new Notification.Builder(this);
                 n = b.setContentTitle("Lettore")
                     .setContentText("Lettura ad alta voce")
-                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setSmallIcon(R.drawable.ic_notifica)
                     .setOngoing(true)
                     .build();
             } catch (Throwable ignored) { }
@@ -1123,7 +1279,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
     @Override
     public void onTaskRemoved(Intent rootIntent) {
         // app chiusa dalle recenti: fermati e salva il segnalibro
-        try { regia.pausa(); } catch (Throwable ignored) { }
+        try { pausa(); } catch (Throwable ignored) { }
         stopSelf();
         super.onTaskRemoved(rootIntent);
     }
@@ -1140,6 +1296,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
         } catch (Throwable ignored) { }
         if (instance == this) instance = null;
         try { unregisterReceiver(noisy); } catch (Throwable ignored) { }
+        try { auto.chiudi(); } catch (Throwable ignored) { }
         try { statFerma(); } catch (Throwable ignored) { }
         // dopo il salvataggio: via tutte le lambda in coda (parla, avanzamenti, timer, guardia)
         try { main.removeCallbacksAndMessages(null); } catch (Throwable ignored) { }

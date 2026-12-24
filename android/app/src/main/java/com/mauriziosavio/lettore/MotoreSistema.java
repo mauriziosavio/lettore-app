@@ -23,6 +23,7 @@ final class MotoreSistema implements MotoreVoce {
     private TextToSpeech tts;
     private boolean pronto = false;
     private volatile String inUso = "";
+    private boolean italiano = true;
     private boolean generativa = false; // la voce in uso è una delle nuove di Google
     private String ripiego = ""; // voce di riserva in uso perché la scelta non parla
     private boolean finito = false; // servizio distrutto: non si crea più nulla
@@ -137,7 +138,8 @@ final class MotoreSistema implements MotoreVoce {
         generativa = false;
         try {
             if (tts == null) return;
-            tts.setLanguage(Locale.ITALIAN); // base di partenza, anche se l'elenco delle voci è vuoto
+            int l = tts.setLanguage(Locale.ITALIAN);
+            italiano = l != TextToSpeech.LANG_MISSING_DATA && l != TextToSpeech.LANG_NOT_SUPPORTED; // base di partenza, anche se l'elenco delle voci è vuoto
             if (!ripiego.isEmpty() && imposta(ripiego)) return;
             String scelta = scelta(contesto);
             if (!scelta.isEmpty() && imposta(scelta)) return;
@@ -155,6 +157,7 @@ final class MotoreSistema implements MotoreVoce {
     private boolean imposta(String nome) {
         if (!imposta(tts, nome)) return false;
         inUso = nome;
+        italiano = true; // si scelgono solo voci italiane
         generativa = generativa(tts, nome);
         return true;
     }
@@ -195,6 +198,7 @@ final class MotoreSistema implements MotoreVoce {
     /** Nome della voce con cui si sta leggendo ("" = quella che decide il motore). */
     String inUso() { return inUso; }
 
+    @Override public boolean italiano() { return italiano; }
     @Override public boolean delicata() { return generativa; }
     @Override public int limite() { return generativa ? Voci.LIMITE_GENERATIVE : Voci.LIMITE_CLASSICHE; }
 

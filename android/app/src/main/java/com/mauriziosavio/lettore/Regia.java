@@ -40,7 +40,7 @@ final class Regia implements MotoreVoce.Ascolto {
         void evento(String azione, int i, boolean suona); // verso il JS
         void aggiorna();                                 // primo piano: notifica, sessione, wake lock
         int chiediFocus();                               // il permesso di farsi sentire
-        void errore(String motivo);                      // la lettura si è fermata per un guasto
+        void errore(String motivo);                      // un guasto da far sapere (di norma si è in pausa)
         void frase(int pos);                             // questa frase va alla voce
         void parola(int pos, int da);
         void statParte();
@@ -51,6 +51,7 @@ final class Regia implements MotoreVoce.Ascolto {
     static final String NIENTE_MOTORE = "motore"; // la sintesi vocale non si avvia o rifiuta tutto
     static final String NIENTE_VOCE = "voce";     // né la voce scelta né quella di riserva leggono
     static final String VOCE_MUTA = "muto";       // il motore dice "fatto" senza produrre audio
+    static final String NIENTE_ITALIANO = "lingua"; // manca l'italiano: si legge, ma con un'altra lingua
     static final String NIENTE_FOCUS = "focus";   // l'audio è occupato (telefonata)
 
     private static final int ATTESA_MOTORE = 20_000; // per la preparazione
@@ -102,6 +103,9 @@ final class Regia implements MotoreVoce.Ascolto {
     private final ArrayDeque<Brano> coda = new ArrayDeque<>(); // consegnati al motore e non ancora finiti
     private int codaPos = 0, codaCar = 0; // da dove continua il prossimo brano da consegnare
     private int daCar = 0;         // parla() riparte da questo carattere della frase
+    private int parolaCar = -1;    // ultima parola sentita della frase corrente (-1 = non si sa)
+    private boolean detta = false; // la frase corrente si è già sentita tutta: siamo nella pausa
+    private boolean avvisatoLingua = false;
     private boolean unaPerVolta = false; // motore senza avvisi d'inizio o senza silenzi
     private long ultimaNotizia = 0; // quando è finito l'ultimo brano
     private int errori = 0;        // errori di fila con questa voce (3 = non sa parlare)
@@ -160,6 +164,8 @@ final class Regia implements MotoreVoce.Ascolto {
         rate = r;
         pos = Math.max(0, da);
         daCar = 0;
+        detta = false;
+        parolaCar = -1;
         coda.clear();
         finito = false;
     }
@@ -194,6 +200,8 @@ final class Regia implements MotoreVoce.Ascolto {
         gen++;
         coda.clear();
         daCar = 0;
+        detta = false;
+        parolaCar = -1;
         int prima = pos;
         if (a >= 0) pos = a;
         if (pos >= frasi.size()) pos = frasi.size() - 1;
@@ -211,6 +219,8 @@ final class Regia implements MotoreVoce.Ascolto {
         muteSaltate = 0; primaMuta = -1;
         dimenticaLampo();
         unaPerVolta = false;
+        avvisatoLingua = false;
+        if (timerScaduto()) timerFinoA(0); // vecchio di un'altra sera: questo play è voluto
         if (ripiegata && !suona) {
             ripiegata = false;
             motore.applicaVoce();
@@ -312,11 +322,20 @@ final class Regia implements MotoreVoce.Ascolto {
     /** Telefonata o navigatore: la voce che legge non va "abbassata" (non si capirebbe),
      *  si ferma tenendo il focus prenotato e riparte da sola. */
     void focusSospeso() {
-        if (suona) { attesaFocus = true; fermati(); }
+        if (!suona) return;
+        /* un avviso del navigatore dura due secondi: si riprende dall'ultima virgola,
+           non dall'inizio della frase (né si ripete una frase già detta tutta) */
+        if (detta) daCar = Integer.MAX_VALUE;
+        else if (parolaCar > daCar) daCar = Brani.ripresa(frasi.get(pos), parolaCar);
+        attesaFocus = true;
+        fermati();
     }
 
     void focusTornato() {
-        if (attesaFocus) { attesaFocus = false; parti(); }
+        if (!attesaFocus) return;
+        if (timerScaduto()) { timerFinoA(0); pausa(); return; } // scaduto durante la telefonata
+        attesaFocus = false;
+        parti();
     }
 
     /* ---- timer di spegnimento ---- */
@@ -335,6 +354,9 @@ final class Regia implements MotoreVoce.Ascolto {
         long f = fineTimer;
         return f > 0 ? Math.max(0, f - orologio.adesso()) : 0;
     }
+
+    /** Le sveglie non suonano col telefono in sonno profondo: chi sta per leggere guarda l'ora. */
+    private boolean timerScaduto() { return fineTimer > 0 && orologio.adesso() >= fineTimer; }
 
     private void controllaTimer() {
         if (fineTimer == 0) return;
@@ -388,8 +410,14 @@ final class Regia implements MotoreVoce.Ascolto {
         if (!motore.creato()) { prepara(); return; } // motore perso: ricrealo, suPronto riparte
         if (!motore.pronto()) return; // in preparazione: suPronto riparte
         coda.clear();
+        if (daCar >= frasi.get(pos).length()) {
+            if (detta && pos + 1 < frasi.size()) vaiA(pos + 1, 0);
+            else daCar = 0;
+        }
+        detta = false;
+        parolaCar = -1;
         codaPos = pos;
-        codaCar = daCar < frasi.get(pos).length() ? daCar : 0;
+        codaCar = daCar;
         motore.velocita(rate);
         if (!accoda(true)) {
             /* motore occupato o non ancora legato (tipico a freddo): senza riprovare
@@ -405,6 +433,10 @@ final class Regia implements MotoreVoce.Ascolto {
         aspettaInizio();
         riempi();
         casa.frase(pos);
+        if (!avvisatoLingua && !motore.italiano()) {
+            avvisatoLingua = true;
+            casa.errore(NIENTE_ITALIANO);
+        }
     }
 
     /** Consegna il prossimo brano (e il silenzio che lo segue). false = rifiutato: chi è
@@ -463,6 +495,7 @@ final class Regia implements MotoreVoce.Ascolto {
         daCar = car;
         if (i == pos) return;
         pos = i;
+        detta = false;
         casa.salva();
         casa.evento("pos", pos, suona);
     }
@@ -473,6 +506,7 @@ final class Regia implements MotoreVoce.Ascolto {
     public void suInizio(String id) {
         Brano b = cerca(id);
         if (b == null || b.cominciato) return;
+        if (timerScaduto()) { controllaTimer(); return; }
         inizioVisto = true;
         comincia(b);
     }
@@ -490,6 +524,8 @@ final class Regia implements MotoreVoce.Ascolto {
         if (b.silenzio()) { armaGuardia(b.attesa + ATTESA_INIZIO); return; }
         boolean nuova = b.pos != pos;
         vaiA(b.pos, b.inizio);
+        detta = false;
+        parolaCar = b.inizio;
         avanza(b, 0);
         if (nuova) casa.frase(pos);
         riempi();
@@ -504,7 +540,8 @@ final class Regia implements MotoreVoce.Ascolto {
         paroleViste++;
         int k = Math.max(0, Math.min(b.testo.length(), da));
         avanza(b, k);
-        casa.parola(b.pos, b.inizio + k);
+        parolaCar = b.inizio + k;
+        casa.parola(b.pos, parolaCar);
     }
 
     @Override
@@ -553,6 +590,7 @@ final class Regia implements MotoreVoce.Ascolto {
     }
 
     private void fraseDetta(Brano b) {
+        detta = b.pos == pos;
         if (pronunciabile(b.testo)) { muteSaltate = 0; primaMuta = -1; } // audio vero: tutto in ordine
         dimenticaLampo();
         errori = 0; erroriRete = 0;
@@ -564,6 +602,7 @@ final class Regia implements MotoreVoce.Ascolto {
         suona = false;
         finito = true;
         daCar = 0;
+        detta = false;
         casa.statFerma();
         casa.libroFinito();
         casa.salva();

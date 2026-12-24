@@ -1,41 +1,43 @@
 package com.mauriziosavio.lettore;
 
+import android.app.SearchManager;
+import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.lifecycle.Lifecycle;
 
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.WebViewListener;
 
 public class MainActivity extends BridgeActivity {
-    private static boolean crashInstallato = false; // un solo registratore per processo
+    private boolean rendererMorto = false;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        // Registratore di crash: se l'app cade, il motivo finisce in crash.txt
-        // e alla riapertura viene mostrato all'utente (via LetturaService.crash()).
-        // Installato una volta sola (altrimenti a ogni ricreazione dell'Activity si
-        // incatenerebbe a sé stesso) e senza trattenere l'Activity.
-        if (!crashInstallato) {
-            crashInstallato = true;
-            try {
-                final java.io.File dir = getApplicationContext().getFilesDir();
-                final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
-                Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
-                    try (java.io.PrintWriter pw = new java.io.PrintWriter(
-                            new java.io.File(dir, "crash.txt"))) {
-                        e.printStackTrace(pw);
-                    } catch (Throwable ignored) { }
-                    if (prev != null) prev.uncaughtException(t, e);
-                });
-            } catch (Throwable ignored) { }
-        }
         registerPlugin(LetturaServicePlugin.class);
         super.onCreate(savedInstanceState);
+        /* Se il sistema uccide il renderer del WebView (libro enorme, memoria scarsa) senza
+           nessuno che risponda "ci penso io" cade l'intero processo, voce compresa. La
+           lettura è nativa e può continuare: la pagina si rifà quando l'app torna in vista. */
+        try {
+            getBridge().addWebViewListener(new WebViewListener() {
+                @Override
+                public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                    if (getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) recreate();
+                    else rendererMorto = true;
+                    return true;
+                }
+            });
+        } catch (Throwable ignored) { }
         // Edge-to-edge (Android 15+): comunica al WebView i rientri di sistema,
         // così l'header non finisce sotto la barra di stato/fotocamera.
         WebView wv = getBridge().getWebView();
@@ -84,6 +86,32 @@ public class MainActivity extends BridgeActivity {
                     }
                 }
             });
+        } catch (Throwable ignored) { }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (rendererMorto) { rendererMorto = false; recreate(); }
+    }
+
+    /** Capacitor la chiama anche alla nascita, con l'intent che ha aperto l'app. */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        ascoltaRichiesta(intent);
+    }
+
+    /** «Ehi Google, leggi … su Lettore»: l'assistente può aprire l'app con la richiesta
+     *  invece di passarla alla sessione. La esegue il servizio, come da Android Auto. */
+    private void ascoltaRichiesta(Intent i) {
+        try {
+            if (i == null || !MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH.equals(i.getAction())) return;
+            if ((i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return; // riaperta dalle recenti
+            i.setAction(Intent.ACTION_MAIN); // una volta sola: l'intent torna a ogni ricreazione dell'Activity
+            ContextCompat.startForegroundService(this, new Intent(this, ReadingService.class)
+                .setAction(ReadingService.AZ_CERCA)
+                .putExtra(SearchManager.QUERY, i.getStringExtra(SearchManager.QUERY)));
         } catch (Throwable ignored) { }
     }
 }

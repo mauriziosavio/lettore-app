@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 e successivi. Nel backup su Google vanno impostazioni, segnalibri e
+     statistiche, MAI il contenuto dei libri. Passando i dati da un telefono all'altro
+     (via cavo o Wi-Fi) si copia tutto. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- il testo del libro, la copertina e l'indice: si rifanno riaprendo il file -->
+        <exclude domain="file" path="libro.json" />
+        <exclude domain="file" path="libro.json.tmp" />
+        <exclude domain="file" path="copertina.img" />
+        <exclude domain="file" path="copertina.img.tmp" />
+        <exclude domain="file" path="crash.txt" />
+        <exclude domain="sharedpref" path="catalogo.xml" />
+        <!-- la libreria del WebView (IndexedDB); impostazioni e segnalibri stanno in
+             "Local Storage" e restano -->
+        <exclude domain="root" path="app_webview/Default/IndexedDB" />
+        <exclude domain="root" path="app_webview/Default/blob_storage" />
+        <exclude domain="root" path="app_webview/IndexedDB" />
+    </cloud-backup>
+</data-extraction-rules>

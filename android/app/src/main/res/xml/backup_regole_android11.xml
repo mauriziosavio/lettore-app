@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fino ad Android 11: stesse regole di backup_regole.xml. -->
+<full-backup-content>
+    <!-- il testo del libro, la copertina e l'indice: si rifanno riaprendo il file -->
+    <exclude domain="file" path="libro.json" />
+    <exclude domain="file" path="libro.json.tmp" />
+    <exclude domain="file" path="copertina.img" />
+    <exclude domain="file" path="copertina.img.tmp" />
+    <exclude domain="file" path="crash.txt" />
+    <exclude domain="sharedpref" path="catalogo.xml" />
+    <!-- la libreria del WebView (IndexedDB); impostazioni e segnalibri stanno in
+         "Local Storage" e restano -->
+    <exclude domain="root" path="app_webview/Default/IndexedDB" />
+    <exclude domain="root" path="app_webview/Default/blob_storage" />
+    <exclude domain="root" path="app_webview/IndexedDB" />
+</full-backup-content>

@@ -28,6 +28,9 @@ jobs:
       - name: Sincronizza web → android
         run: npx cap sync android
 
+      - name: Prove unitarie e lint (se falliscono non si pubblica)
+        run: cd android && chmod +x gradlew && ./gradlew testDebugUnitTest lintDebug --no-daemon --stacktrace
+
       - name: Chiave di firma
         run: printf '%s' "$KEYSTORE_B64" | base64 -d > android/app/lettore.p12
         env:

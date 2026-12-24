@@ -45,6 +45,9 @@ interface MotoreVoce {
     /** true = voce generativa: bella ma capricciosa, al primo errore si passa a una classica. */
     boolean delicata();
 
+    /** false = il motore ha detto di non avere l'italiano. */
+    boolean italiano();
+
     /** Mette in coda un silenzio lungo ms, con gli stessi avvisi di un brano.
      *  false = questo motore non ne è capace. */
     boolean silenzio(long ms, String id);

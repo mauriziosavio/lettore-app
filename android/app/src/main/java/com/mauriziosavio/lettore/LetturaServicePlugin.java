@@ -22,7 +22,7 @@ import java.util.List;
 
 /**
  * Ponte JS ⇄ motore di lettura nativo.
- * JS → nativo: play(coda completa), pause, salta, getPos, stop, timer, voci, setVoce.
+ * JS → nativo: play(coda completa), riprendi, pause, salta, getPos, stop, timer, voci, setVoce.
  * Nativo → JS: evento "mediaAction" {azione: pos|stato|fine|parola|voceko|errore, i, playing, chiave}
  * e {azione: "anteprima", stato: "fine"|"errore", nome} quando finisce l'assaggio di una voce.
  */
@@ -112,6 +112,10 @@ public class LetturaServicePlugin extends Plugin {
         for (Runnable x : coda) { try { x.run(); } catch (Throwable ignored) { } }
     }
 
+    private volatile boolean visibile = true;
+    @Override protected void handleOnStart() { super.handleOnStart(); visibile = true; }
+    @Override protected void handleOnStop() { visibile = false; super.handleOnStop(); }
+
     @Override
     protected void handleOnDestroy() {
         anteprima.ferma();
@@ -164,8 +168,9 @@ public class LetturaServicePlugin extends Plugin {
         } catch (Throwable ignored) { }
     }
 
-    /** La lettura non può andare avanti: {azione:"errore", motivo, i, playing, chiave}.
-     *  motivo: "motore" | "voce" | "muto" | "focus" (vedi {@link Regia}). */
+    /** Un guasto da mostrare: {azione:"errore", motivo, i, playing, chiave}. motivo: "motore" |
+     *  "voce" | "muto" | "focus" (vedi {@link Regia}) | "libro" (niente da riprendere): lettura
+     *  in pausa; "lingua" (il motore non ha l'italiano): playing=true, si legge lo stesso. */
     static void emitErrore(String motivo, int i, boolean playing) {
         try {
             LetturaServicePlugin p = instance;
@@ -173,7 +178,7 @@ public class LetturaServicePlugin extends Plugin {
                 JSObject o = new JSObject();
                 o.put("azione", "errore");
                 o.put("motivo", motivo);
-                o.put("i", i);
+                if (i >= 0) o.put("i", i);
                 o.put("playing", playing);
                 o.put("chiave", ReadingService.chiaveCorrente());
                 p.notifyListeners("mediaAction", o);
@@ -185,7 +190,7 @@ public class LetturaServicePlugin extends Plugin {
     static void emitParola(int i, int da) {
         try {
             LetturaServicePlugin p = instance;
-            if (p != null) {
+            if (p != null && p.visibile) { // a schermo spento nessuno guarda la parola evidenziata
                 JSObject o = new JSObject();
                 o.put("azione", "parola");
                 o.put("i", i);
@@ -251,9 +256,30 @@ public class LetturaServicePlugin extends Plugin {
                 call.getString("titolo", "Lettore"),
                 call.getInt("numPages", 0),
                 call.getString("chiave", ""),
+                call.getString("versione", ""),
                 capT, capI, capP, copertina);
         } catch (Throwable ignored) { }
         call.resolve();
+    }
+
+    /** ▶ leggero: {chiave, versione, a, rate} → {serve}. Se il servizio ha già in mano quel
+     *  libro in quella versione riparte subito dalla frase a, senza che tutto il testo
+     *  ripassi dal ponte (serve=false); altrimenti serve=true e il JS manda play(), con lo
+     *  stesso campo "versione". */
+    @PluginMethod
+    public void riprendi(PluginCall call) {
+        try {
+            ReadingService.riprendiStatica(getContext(), call.getString("chiave", ""), call.getString("versione", ""),
+                call.getInt("a", -1), call.getDouble("rate", 0.0).floatValue(), serve -> {
+                    JSObject o = new JSObject();
+                    o.put("serve", serve);
+                    call.resolve(o);
+                });
+        } catch (Throwable t) {
+            JSObject o = new JSObject();
+            o.put("serve", true);
+            call.resolve(o);
+        }
     }
 
     @PluginMethod

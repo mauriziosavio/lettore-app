@@ -47,4 +47,65 @@ final class Regole {
     static float velocita(float salvata, float nelLibro) {
         return salvata > 0 ? salvata : nelLibro > 0 ? nelLibro : 1f;
     }
+
+    /**
+     * Segnalibro di un libro ricaricato dal disco. Preferenze e file si scrivono in momenti
+     * diversi: se il processo è caduto in mezzo possono parlare di due libri, e la posizione
+     * dell'uno non vale per l'altro. Allora vale il segnalibro di quel libro (0 = mai letto).
+     */
+    static int posizioneAFreddo(String chiaveFile, String chiavePrefs, int posPrefs, int posDelLibro) {
+        return Math.max(0, chiaveFile.equals(chiavePrefs) ? posPrefs : posDelLibro);
+    }
+
+    /** ▶ su un libro finito, fermo sull'ultima frase, vuol dire "da capo". */
+    static int daDove(int richiesta, boolean stessoLibro, boolean finito, int pos) {
+        return stessoLibro && finito && richiesta == pos ? 0 : richiesta;
+    }
+
+    /** Una voce già scelta o già in uso non fa ricominciare la frase: all'apertura l'app
+     *  rimanda ogni volta la sua. */
+    static boolean voceDaCambiare(String nuova, String salvata, String inUso) {
+        return !nuova.equals(salvata) && !nuova.equals(inUso);
+    }
+
+    /** Il JS può mandare solo "riprendi" se il servizio ha già in mano proprio quel testo:
+     *  stesso libro e stessa versione (pronunce personalizzate comprese). */
+    static boolean giaInMano(String chiave, String versione, String chiaveQui, String versioneQui) {
+        return chiave != null && versione != null && !chiave.isEmpty() && !versione.isEmpty()
+            && chiave.equals(chiaveQui) && versione.equals(versioneQui);
+    }
+
+    /** Impronta del contenuto: un libro già sul disco non si riscrive a ogni ▶. */
+    static long impronta(java.util.List<String> frasi, int[] pagine, int[] pause, java.util.List<String> capT,
+                         int[] capI, int[] capP, byte[] copertina, String... altro) {
+        long h = 17;
+        if (frasi != null) for (String f : frasi) h = h * 1_000_003 + f.hashCode();
+        for (int[] v : new int[][]{pagine, pause, capI, capP}) h = h * 1_000_003 + java.util.Arrays.hashCode(v);
+        h = h * 1_000_003 + (capT != null ? capT.hashCode() : 0);
+        h = h * 1_000_003 + java.util.Arrays.hashCode(copertina);
+        for (String a : altro) h = h * 1_000_003 + (a != null ? a.hashCode() : 0);
+        return h == 0 ? 1 : h; // 0 = niente di scritto
+    }
+
+    /** Chi può sfogliare il catalogo e comandare la lettura: auto, sistema, assistente,
+     *  orologio e Bluetooth. Titolo, capitoli e posizione non sono affari delle altre app. */
+    static boolean clienteAmmesso(String pacchetto) {
+        if (pacchetto == null) return false;
+        switch (pacchetto) {
+            case "com.mauriziosavio.lettore":
+            case "android":
+            case "com.android.systemui":
+            case "com.android.bluetooth":
+            case "com.google.android.bluetooth":
+            case "com.google.android.projection.gearhead":       // Android Auto (e il simulatore DHU)
+            case "com.google.android.googlequicksearchbox":      // Assistente
+            case "com.google.android.carassistant":
+            case "com.google.android.apps.bard":                 // Gemini
+            case "com.google.android.wearable.app":
+            case "com.google.android.apps.wear.companion":
+                return true;
+            default:
+                return false;
+        }
+    }
 }

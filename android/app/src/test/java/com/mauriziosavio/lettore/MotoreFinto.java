@@ -88,6 +88,8 @@ final class MotoreFinto implements MotoreVoce {
 
     /** Tetto del brano e carattere delle voci generative, finché si usa la voce scelta. */
     boolean generativa = false;
+    boolean haItaliano = true;
+    @Override public boolean italiano() { return haItaliano; }
     @Override public boolean delicata() { return generativa && voce.equals("scelta"); }
     @Override public int limite() { return delicata() ? 150 : 3900; }
 
