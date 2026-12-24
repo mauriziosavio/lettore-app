@@ -1625,6 +1625,7 @@ function endsWithAbbrev(prima,dopo){
   const p=(/^["«“‘(\[]*([\p{L}\p{N}]+['’]?)/u.exec(dopo)||[])[1]||"";
   const alta=/^\p{Lu}/u.test(p), lp=p.toLowerCase();
   const inizia=alta&&(INIZI.has(lp)||/^(?:l|un|all|nell|sull|dall|quell|quest|c|com|dov|cos|s|m|t|v)['’]$/.test(lp));
+  if(/^[ad]$/.test(w)&&/^C\./.test(dopo))return true; // 44 a. C.
   if(ABBR.has(lw))return true;
   if(ABBR_FINE.has(lw))return !alta||(lw==="sec"&&CIFRE_ROMANE.test(p));
   if(ABBR_FORSE.has(lw))return !inizia;
@@ -2241,6 +2242,7 @@ function pdfRumore(pages,med,font,passo){
   const nP=pages.length, cand=[], serve=nP>=6?3:2;
   const nudo=t=>t.replace(/^[\s\-–—.·•|~*\[(]+|[\s\-–—.·•|~*\])]+$/g,"");
   const lettere=t=>piatta(t).replace(/[^a-z0-9]/g,"");
+  const spoglio=t=>t.toLowerCase().replace(/^[\s\d|·•–—-]+|[\s\d|·•–—-]+$/g,"").replace(/\d+/g,"#").replace(/\s+/g," ");
   const romano=t=>{
     if(!/^(?=[ivxlc])(?:xc|xl|l?x{0,3}|c{1,3}(?:xc|xl|l?x{0,3}))(?:ix|iv|v?i{0,3})$/i.test(t))return 0;
     const V={i:1,v:5,x:10,l:50,c:100}; let s=0; t=t.toLowerCase();
@@ -2267,7 +2269,7 @@ function pdfRumore(pages,med,font,passo){
           if((m=/^(\d{1,4})\b(?![.,]\d)/.exec(n)))nn.push(+m[1]);
           if((m=/(?:^|[^\d.,])(\d{1,4})$/.exec(n)))nn.push(+m[1]);
         }
-        const spoglia=t.toLowerCase().replace(/^[\s\d|·•–—-]+|[\s\d|·•–—-]+$/g,"").replace(/\d+/g,"#").replace(/\s+/g," ");
+        const spoglia=spoglio(t);
         const grande=l.h>med*1.18;
         cand.push({pi,l,lato,r,solo,certo,nn,grande,
           k:generico(t)||grande?"="+t.toLowerCase():/[a-zà-ÿ]/.test(spoglia)?spoglia:"",
@@ -2311,9 +2313,12 @@ function pdfRumore(pages,med,font,passo){
     else if(c.lato&&!c.r&&c.st&&c.pi<nP&&c.l.h<=med*1.05&&!(v>=1000&&v>nP+50)&&!/\d\.$/.test(c.l.text)&&pages[c.pi].file.length>1)c.via=true;
   }
   // 2. testi che tornano
+  /* date di un diario, nomi di un copione: la stessa riga torna anche DENTRO le pagine, quindi è testo */
+  const interne=new Map(); for(const pg of pages)pg.file.slice(2,-2).forEach(f=>{for(const l of f.l)if(l.text.length<100){const k=spoglio(l.text);interne.set(k,(interne.get(k)||0)+1);}});
   const dove=new Map();
   for(const c of cand)if(c.k&&c.r<2){if(!dove.has(c.k))dove.set(c.k,[]);dove.get(c.k).push(c);}
-  for(const cc of dove.values()){
+  for(const [kk,cc] of dove){
+    if((interne.get(kk.replace(/^=/,""))||0)>=3)continue;
     const pp=new Set(cc.map(c=>c.pi)).size, ovunque=nP>=6&&pp>=Math.max(4,nP*.35);
     for(const c of cc){
       /* una battuta ("— No.") non è una testatina solo perché apre tante pagine */
@@ -2646,7 +2651,7 @@ function pulisciTesto(s){
       .replace(/([.,;:!?…»”"')\]]|[A-Za-zÀ-ÿ]{3})[¹²³⁰⁴-⁹]+/g,"$1");
     if(/[\u0300-\u036F]/.test(s))s=s.normalize("NFC"); // "e" + accento separato = "è"
   }
-  return s.replace(/\s+/g," ").trim();
+  return s.replace(/(\d)[\u00a0\u2009\u202f](?=\d{3}(?!\d))|\s+/g,(m,d)=>d?d+"\u00a0":" ").trim();
 }
 /* L'aspetto di un richiamo di nota: 12, [3], (4), *, †, 1,2; con le lettere
    (a, iv, nota 3) solo se il libro lo dichiara o lo collega come nota. */
@@ -3208,6 +3213,7 @@ function visitatore(opz){
       return RICHIAMO.test(t)&&(/^[\[({*†‡]/.test(t)?/\S/.test(buf):/[A-Za-zÀ-ÿ.,;:!?…»”)\]]$|\S\s*\[$/.test(buf))?segna():false;
     }
     if(!apice)return false;
+    if(/^\d{1,2}$/.test(t)&&el.nextSibling&&/^\s*[\/⁄]/.test(el.nextSibling.textContent))return false; // 1/2 composto in piccolo
     if(href.includes("#")&&RICHIAMO_LARGO.test(t))return segna();
     if(esponente(t,buf)){metti(inApice(t));return true;}
     if(/^[oa]$/.test(t)&&/\d$/.test(buf)){metti(t==="o"?"º":"ª");return true;} // 1<sup>o</sup> = primo
@@ -3801,7 +3807,7 @@ function saveRecenti(l){
 function touchRecenti(b,frasi){
   const l=recenti().filter(r=>r.key!==b.key);
   l.unshift({key:b.key,name:b.name,numPages:b.numPages||0,frasi:frasi||0,quando:Date.now(),cover:b.cover||null});
-  const via=l.splice(maxLibri);
+  const via=l.splice(Math.max(maxLibri,recenti().length));
   via.forEach(d=>{idbReq("readwrite",st=>st.delete(d.key)).catch(()=>{});});
   saveRecenti(l); renderRecenti(); misuraSpazio();
   if(via.length){
@@ -4791,6 +4797,7 @@ const rxDopo=/(^|[^A-Za-zÀ-ÿ])([IVXLC]+)(?:(\s*[-–]\s*|\s+(?:e|o|ed|al|a)\s+
 const romVale=r=>r===r.toUpperCase()&&CIFRE_ROMANE.test(r);
 function romani(s){
   s=s.replace(rxDopo,(m,p,r1,leg,r2,nome)=>{
+    if(r1==="I"&&!r2&&/(?:secoli|millenni)$/i.test(nome))return m;
     if(!romVale(r1)||(r2&&!romVale(r2)))return m;
     const f=/^\s+(?:guerr|ediz|dinast|legis|repub|legion|armata|intern|croc|divis|circ|olimp)/i.test(nome);
     return p+ph(ordinale(daRomano(r1),f),r1)+(r2?(/^\s*[-–]/.test(leg)?ph(", ",leg):leg)+ph(ordinale(daRomano(r2),f),r2):"")+nome;
@@ -4971,7 +4978,7 @@ function numeri(s){
     const testa=p+ph(ora(h,mi),h+"."+mi);
     return h2?testa+(/[-–]/.test(leg)?ph(", ",leg):leg)+ph(ora(h2,m2),h2+"."+m2):testa+(leg||"");
   });
-  s=s.replace(/(\b(?:all|dall|dell)['’])1(?=\s*(?:$|[.,;:!?)»]|di\s|in\s|e\s))/gi,(m,p)=>p+ph("una","1"));
+  s=s.replace(/(\b(?:all|dall|dell)['’])1(?![.,]\d)(?=\s*(?:$|[.,;:!?)»]|di\s|in\s|e\s))/gi,(m,p)=>p+ph("una","1"));
   s=s.replace(/(^|[^\d.,\w])(\d{1,2})\s?h\s?([0-5]\d)(?!\d)/g,(m,p,h,mi)=>p+ph((+h===1?"un'ora":inParole(+h)+" ore")+" e "+inParole(+mi),m.slice(p.length)));
   /* soldi */
   if(/[€$£¥]|euro|mln|mld/i.test(s)){
@@ -5008,7 +5015,7 @@ function numeri(s){
   /* ordinali e gradi */
   s=s.replace(/(^|[^\d.,A-Za-zÀ-ÿ])(\d{1,4})\s?([°ºª])(?![A-Za-z])/g,(m,p,n,o,off)=>{
     const dopo=s.slice(off+m.length), prima=s.slice(0,off+p.length), v=+n;
-    const gradi=o==="°"&&!/^\s+[a-zà-ÿA-Z]/.test(dopo)&&(v>31||/(?:^|[^a-zà-ÿ])(?:a|ai|di|sotto|sopra|oltre|circa|quasi|con|dei|c'erano|erano|i|temperatura|meno)\s*$/i.test(prima)||(/[\uE000-\uF8FF]$/.test(prima)&&segni[prima.charCodeAt(prima.length-1)-0xE000].o==="meno "));
+    const gradi=o==="°"&&(!/^\s+[a-zà-ÿA-Z]/.test(dopo)||(v>=20||/[\uE000-\uF8FF]$/.test(prima))&&!/(?:^|[^a-zà-ÿ])(?:il|lo|la|al|del|dal|nel|sul|suo|mio|loro|nostro|quel|questo)\s*$/i.test(prima))&&(v>31||/(?:^|[^a-zà-ÿ])(?:a|ai|di|sotto|sopra|oltre|circa|quasi|con|dei|c'erano|erano|i|temperatura|meno)\s*$/i.test(prima)||(/[\uE000-\uF8FF]$/.test(prima)&&segni[prima.charCodeAt(prima.length-1)-0xE000].o==="meno "));
     return p+ph(gradi||(o==="°"&&/^\s+(?:di temperatura|all'ombra|gradi)/.test(dopo))?quanti(n,"grado","gradi"):v?ordinale(v,o==="ª"):numero(n),m.slice(p.length));
   });
   /* '68, anni '60 — ma in dell'82 l'apostrofo è un'elisione */
