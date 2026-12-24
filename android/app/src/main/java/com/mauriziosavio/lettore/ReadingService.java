@@ -210,8 +210,10 @@ public class ReadingService extends MediaBrowserServiceCompat {
                 }
                 ReadingService s = instance;
                 boolean vivo = s != null && !s.distrutto;
-                if (!ok) switch (Regole.salto(ch, vivo ? s.chiave : "", vivo && s.regia.haLibro(), leggi)) {
+                if (!ok) switch (Regole.salto(ch, vivo ? s.chiave : "", vivo && s.regia.haLibro(), leggi,
+                        a, nuovoRate)) {
                     case APPLICA: s.regia.salta(a, nuovoRate, leggi); ok = true; break;
+                    case SOLO_VELOCITA: if (vivo) s.regia.salta(-1, nuovoRate, false); ok = true; break;
                     case SOLO_SEGNALIBRO: scriviSegnalibro(app, a, ch); ok = true; break;
                     default: break; // un altro libro: il suo segnalibro non si tocca
                 }
@@ -274,6 +276,14 @@ public class ReadingService extends MediaBrowserServiceCompat {
         } catch (Throwable ignored) { }
         ReadingService s = instance;
         if (s != null) s.main.post(s.regia::voceCambiata);
+    }
+
+    /** La voce con cui il servizio sta leggendo ("" = servizio spento o motore senza elenco). */
+    static String voceInUso() {
+        try {
+            ReadingService s = instance;
+            return s != null && s.motore != null ? s.motore.inUso() : "";
+        } catch (Throwable ignored) { return ""; }
     }
 
     /** Stop dal mini-lettore o dal JS: pausa, segnalibro salvato, servizio e notifica chiusi. */
@@ -403,7 +413,8 @@ public class ReadingService extends MediaBrowserServiceCompat {
     private final Regia.Casa casa = new Regia.Casa() {
         @Override public void salva() { ReadingService.this.salva(); }
         @Override public void evento(String azione, int i, boolean suona) {
-            LetturaServicePlugin.emit(azione, i, suona);
+            if ("voceko".equals(azione)) LetturaServicePlugin.emitVoceKo(i, suona, motore.inUso());
+            else LetturaServicePlugin.emit(azione, i, suona);
         }
         @Override public void aggiorna() { refresh(); }
         @Override public void frase(int pos) {
@@ -1064,6 +1075,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
     private boolean focusPreso = false;
 
     private int chiediFocus() {
+        LetturaServicePlugin.fermaAnteprima(); // il libro e l'assaggio di una voce non parlano insieme
         try {
             AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
             if (am == null) return Regia.Casa.CONCESSO;

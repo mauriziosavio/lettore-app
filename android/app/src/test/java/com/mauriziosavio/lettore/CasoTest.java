@@ -22,6 +22,7 @@ public class CasoTest extends BancoDiProva {
         motore.fineDoppia = r.nextInt(4) == 0;
         motore.consegnaAncheDopoFerma = r.nextInt(3) == 0;
         motore.haRiserva = r.nextBoolean();
+        motore.generativa = r.nextInt(3) == 0;
     }
 
     /** Senza interventi il testo si sente tutto e in ordine; un guasto può fermare la

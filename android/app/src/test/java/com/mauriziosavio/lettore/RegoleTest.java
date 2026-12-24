@@ -7,17 +7,26 @@ import org.junit.Test;
 public class RegoleTest {
     @Test public void n2_unSaltoPerUnAltroLibroOSenzaChiaveNonToccaNulla() {
         for (boolean leggi : new boolean[]{true, false}) {
-            assertEquals(Regole.Salto.RIFIUTA, Regole.salto("B", "A", true, leggi));
-            assertEquals(Regole.Salto.RIFIUTA, Regole.salto("", "A", true, leggi));
-            assertEquals(Regole.Salto.RIFIUTA, Regole.salto(null, "A", true, leggi));
-            assertEquals(Regole.Salto.APPLICA, Regole.salto("A", "A", true, leggi));
+            assertEquals(Regole.Salto.RIFIUTA, Regole.salto("B", "A", true, leggi, 7, 1f));
+            assertEquals(Regole.Salto.RIFIUTA, Regole.salto("", "A", true, leggi, 7, 1f));
+            assertEquals(Regole.Salto.RIFIUTA, Regole.salto(null, "A", true, leggi, 7, 1f));
+            assertEquals(Regole.Salto.APPLICA, Regole.salto("A", "A", true, leggi, 7, 1f));
         }
     }
 
     @Test public void n2_senzaLibroNelServizioSoloIlSegnalibro() {
-        assertEquals(Regole.Salto.SOLO_SEGNALIBRO, Regole.salto("A", "", false, false));
-        assertEquals("per leggere ci vuole play", Regole.Salto.RIFIUTA, Regole.salto("A", "", false, true));
-        assertEquals("di quale libro?", Regole.Salto.RIFIUTA, Regole.salto("", "", false, false));
+        assertEquals(Regole.Salto.SOLO_SEGNALIBRO, Regole.salto("A", "", false, false, 7, 1f));
+        assertEquals("per leggere ci vuole play", Regole.Salto.RIFIUTA, Regole.salto("A", "", false, true, 7, 1f));
+        assertEquals("di quale libro?", Regole.Salto.RIFIUTA, Regole.salto("", "", false, false, 7, 1f));
+    }
+
+    @Test public void soloLaVelocitaValePerQualunqueLibro() {
+        assertEquals(Regole.Salto.SOLO_VELOCITA, Regole.salto("B", "A", true, false, -1, 1.2f));
+        assertEquals(Regole.Salto.SOLO_VELOCITA, Regole.salto("A", "A", true, false, -1, 1.2f));
+        assertEquals(Regole.Salto.SOLO_VELOCITA, Regole.salto("A", "", false, false, -1, 1.2f));
+        assertEquals("con leggi è un play", Regole.Salto.RIFIUTA, Regole.salto("B", "A", true, true, -1, 1.2f));
+        assertEquals("con una posizione è un salto", Regole.Salto.RIFIUTA, Regole.salto("B", "A", true, false, 3, 1.2f));
+        assertEquals("senza velocità non è niente", Regole.Salto.RIFIUTA, Regole.salto("B", "A", true, false, -1, 0));
     }
 
     private static final int[] PAGINE = {1, 1, 2, 2, 2, 4, 4, 5, 5, 5};

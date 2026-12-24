@@ -4,6 +4,8 @@ import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -21,7 +23,8 @@ import java.util.List;
 /**
  * Ponte JS ⇄ motore di lettura nativo.
  * JS → nativo: play(coda completa), pause, salta, getPos, stop, timer, voci, setVoce.
- * Nativo → JS: evento "mediaAction" {azione: pos|stato|fine|parola|voceko|errore, i, playing, chiave}.
+ * Nativo → JS: evento "mediaAction" {azione: pos|stato|fine|parola|voceko|errore, i, playing, chiave}
+ * e {azione: "anteprima", stato: "fine"|"errore", nome} quando finisce l'assaggio di una voce.
  */
 @CapacitorPlugin(name = "LetturaService")
 public class LetturaServicePlugin extends Plugin {
@@ -44,6 +47,8 @@ public class LetturaServicePlugin extends Plugin {
 
     /** Esegue r quando il TTS di servizio è inizializzato (o subito, se fallisce). */
     private void conVoce(Runnable r) {
+        main.removeCallbacks(riposo);
+        main.postDelayed(riposo, VTTS_RIPOSO);
         boolean subito = false, crea = false;
         synchronized (vttsAttesa) {
             if (vtts != null && vttsPronto) {
@@ -109,6 +114,8 @@ public class LetturaServicePlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        anteprima.ferma();
+        main.removeCallbacksAndMessages(null);
         android.speech.tts.TextToSpeech t;
         synchronized (vttsAttesa) {
             pluginDistrutto = true;
@@ -135,6 +142,23 @@ public class LetturaServicePlugin extends Plugin {
                 if (i >= 0) o.put("i", i);
                 o.put("playing", playing);
                 o.put("chiave", chiave != null ? chiave : "");
+                p.notifyListeners("mediaAction", o);
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /** La voce scelta non riesce a leggere: per questo play si va avanti con "voce" (una
+     *  classica sul dispositivo). La scelta dell'utente resta salvata. */
+    static void emitVoceKo(int i, boolean playing, String voce) {
+        try {
+            LetturaServicePlugin p = instance;
+            if (p != null) {
+                JSObject o = new JSObject();
+                o.put("azione", "voceko");
+                o.put("i", i);
+                o.put("playing", playing);
+                o.put("voce", voce);
+                o.put("chiave", ReadingService.chiaveCorrente());
                 p.notifyListeners("mediaAction", o);
             }
         } catch (Throwable ignored) { }
@@ -175,6 +199,7 @@ public class LetturaServicePlugin extends Plugin {
     /** Consegna l'intero libro al motore nativo e avvia la lettura da "da". */
     @PluginMethod
     public void play(PluginCall call) {
+        fermaAnteprima();
         try {
             // Su Android 13+ la notifica del servizio è visibile solo col permesso:
             // lo chiediamo al primo avvio; il servizio parte comunque.
@@ -240,10 +265,13 @@ public class LetturaServicePlugin extends Plugin {
     /** {a: indice (-1 = invariato), rate: opzionale, leggi: true = avvia la voce,
      *   chiave: il libro a cui si riferisce} → {ok, chiave}. ok=false: il servizio non ha in mano
      *   quel libro (chiave dice quale ha, "" = nessuno) e non è stato toccato nulla; per leggere
-     *   ci vuole play(). Un salta senza chiave, con un libro nel servizio, è sempre rifiutato. */
+     *   ci vuole play(). Un salto senza chiave, con un libro nel servizio, è sempre rifiutato.
+     *   La sola velocità, {a:-1, rate, chiave}, vale invece per qualunque libro il servizio
+     *   stia leggendo, senza spostarlo: ok=true, e "chiave" dice quale. */
     @PluginMethod
     public void salta(PluginCall call) {
         try {
+            if (Boolean.TRUE.equals(call.getBoolean("leggi", false))) fermaAnteprima();
             String chiave = call.getString("chiave", "");
             ReadingService.saltaStatica(getContext(),
                 call.getInt("a", -1),
@@ -311,73 +339,140 @@ public class LetturaServicePlugin extends Plugin {
         call.resolve();
     }
 
-    /** Elenco delle voci italiane del TTS Android: {voci:[{nome, etichetta, predefinita}]}. */
+    /** Elenco delle voci italiane: {voci:[{nome, etichetta, predefinita, quality, latency,
+     *  needsNetwork, notInstalled, generativa}], scelta, inUso}. "predefinita" è quella che si
+     *  usa finché l'utente non sceglie; scelta = quella salvata ("" = mai scelta); inUso =
+     *  quella con cui il servizio sta leggendo ("" = spento). Le voci ancora da scaricare
+     *  compaiono solo con {tutte:true}. */
     @PluginMethod
     public void voci(PluginCall call) {
+        boolean tutte = Boolean.TRUE.equals(call.getBoolean("tutte", false));
         conVoce(() -> {
             JSObject o = new JSObject();
             JSArray arr = new JSArray();
             try {
-                if (vttsPronto) {
-                    android.speech.tts.Voice def = null;
-                    try { def = vtts.getDefaultVoice(); } catch (Throwable ignored) { }
-                    List<android.speech.tts.Voice> it = new ArrayList<>();
-                    java.util.Set<android.speech.tts.Voice> tutte = vtts.getVoices();
-                    if (tutte != null) for (android.speech.tts.Voice v : tutte) {
-                        try {
-                            if (v.getLocale() == null || !"it".equals(v.getLocale().getLanguage())) continue;
-                            if (v.getFeatures() != null && v.getFeatures().contains(
-                                android.speech.tts.TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
-                            it.add(v);
-                        } catch (Throwable ignored) { }
-                    }
-                    // prima le voci sul dispositivo, poi quelle che richiedono internet; ordine stabile
-                    java.util.Collections.sort(it, (a, b) -> {
-                        int na = a.isNetworkConnectionRequired() ? 1 : 0;
-                        int nb = b.isNetworkConnectionRequired() ? 1 : 0;
-                        if (na != nb) return na - nb;
-                        return a.getName().compareTo(b.getName());
-                    });
-                    int n = 0;
-                    for (android.speech.tts.Voice v : it) {
-                        n++;
-                        boolean pre = def != null && v.getName().equals(def.getName());
-                        String et = "Voce " + n
-                            + (v.isNetworkConnectionRequired() ? " (con internet)" : "")
-                            + (pre ? " — predefinita" : "");
-                        JSObject j = new JSObject();
-                        j.put("nome", v.getName());
-                        j.put("etichetta", et);
-                        j.put("predefinita", pre);
-                        arr.put(j);
-                    }
+                android.speech.tts.TextToSpeech t = vtts;
+                if (vttsPronto && t != null) for (Voci.Riga r : Voci.elenco(
+                        MotoreSistema.elenco(t), MotoreSistema.nomePredefinita(t), tutte)) {
+                    JSObject j = new JSObject();
+                    j.put("nome", r.voce.nome);
+                    j.put("etichetta", r.etichetta);
+                    j.put("predefinita", r.predefinita);
+                    j.put("quality", r.voce.qualita);
+                    j.put("latency", r.voce.latenza);
+                    j.put("needsNetwork", r.voce.rete);
+                    j.put("notInstalled", r.voce.daScaricare);
+                    j.put("generativa", r.voce.generativa);
+                    arr.put(j);
                 }
             } catch (Throwable ignored) { }
             o.put("voci", arr);
+            o.put("scelta", MotoreSistema.scelta(getContext()));
+            o.put("inUso", ReadingService.voceInUso());
             call.resolve(o);
         });
     }
 
-    /** Salva e applica la voce scelta: {nome, anteprima}; con anteprima la fa sentire subito. */
+    /** Salva e applica la voce scelta: {nome, anteprima, testo, rate}. Con anteprima la fa
+     *  sentire subito: testo (al massimo 300 caratteri) e rate sono facoltativi.
+     *  {ferma:true} zittisce l'anteprima e non fa altro. */
     @PluginMethod
     public void setVoce(PluginCall call) {
+        if (Boolean.TRUE.equals(call.getBoolean("ferma", false))) {
+            fermaAnteprima();
+            call.resolve();
+            return;
+        }
         String nome = call.getString("nome", "");
-        boolean anteprima = Boolean.TRUE.equals(call.getBoolean("anteprima", false));
         try { ReadingService.impostaVoce(getContext(), nome); } catch (Throwable ignored) { }
-        if (anteprima && nome != null && !nome.isEmpty()) {
-            final String scelta = nome;
-            conVoce(() -> {
-                try {
-                    if (!vttsPronto) return;
-                    for (android.speech.tts.Voice v : vtts.getVoices()) {
-                        if (scelta.equals(v.getName())) { vtts.setVoice(v); break; }
-                    }
-                    vtts.speak("Ciao! Leggerò io il tuo libro.",
-                        android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "anteprima");
-                } catch (Throwable ignored) { }
-            });
+        if (Boolean.TRUE.equals(call.getBoolean("anteprima", false)) && nome != null && !nome.isEmpty()) {
+            String testo = call.getString("testo", "");
+            testo = testo != null ? testo.trim() : "";
+            if (testo.isEmpty()) testo = "Ciao! Leggerò io il tuo libro.";
+            if (testo.length() > 300) testo = testo.substring(0, 300);
+            float rate = call.getDouble("rate", 1.0).floatValue();
+            assaggia(nome, testo, rate > 0 ? rate : 1f);
         }
         call.resolve();
+    }
+
+    /* ---- anteprima di una voce ---- */
+
+    private static final int ANTEPRIMA_MAX = 90_000; // oltre, il motore si è perso
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Anteprima anteprima = new Anteprima((stato, nome) -> {
+        JSObject o = new JSObject();
+        o.put("azione", "anteprima");
+        o.put("stato", stato);
+        o.put("nome", nome);
+        notifyListeners("mediaAction", o);
+    });
+
+    private void assaggia(String nome, String testo, float rate) {
+        final int g = anteprima.nuova(nome);
+        main.postDelayed(() -> { if (anteprima.vale(g)) { anteprima.fallita(g); zittisci(); } }, ANTEPRIMA_MAX);
+        conVoce(() -> {
+            if (!anteprima.vale(g)) return; // fermata, o superata, mentre il motore si preparava
+            try {
+                android.speech.tts.TextToSpeech t = vtts;
+                if (!vttsPronto || t == null || !MotoreSistema.imposta(t, nome)) { anteprima.fallita(g); return; }
+                boolean generativa = MotoreSistema.generativa(t, nome);
+                t.setSpeechRate(rate);
+                t.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
+                    @Override public void onStart(String id) { }
+                    @Override public void onDone(String id) { anteprima.suFine(id); }
+                    @Override public void onError(String id) { anteprima.suErrore(id); }
+                    @Override public void onError(String id, int code) { anteprima.suErrore(id); }
+                });
+                int limite = generativa ? Voci.LIMITE_GENERATIVE : Voci.LIMITE_CLASSICHE;
+                for (int da = 0, k = 0; da < testo.length(); k++) {
+                    int a = Brani.fine(testo, da, limite);
+                    String parte = testo.substring(da, a);
+                    da = Brani.prossimo(testo, a);
+                    if (da >= testo.length()) anteprima.ultimaParte(g, k); // prima di consegnarla
+                    if (t.speak(parte, k == 0 ? android.speech.tts.TextToSpeech.QUEUE_FLUSH
+                            : android.speech.tts.TextToSpeech.QUEUE_ADD,
+                            MotoreSistema.parametri(generativa), Anteprima.id(g, k))
+                            != android.speech.tts.TextToSpeech.SUCCESS) {
+                        anteprima.fallita(g);
+                        return;
+                    }
+                }
+                if (!anteprima.vale(g)) zittisci(); // fermata mentre si consegnava
+            } catch (Throwable e) { anteprima.fallita(g); }
+        });
+    }
+
+    private void zittisci() {
+        try {
+            android.speech.tts.TextToSpeech t = vtts;
+            if (t != null) t.stop();
+        } catch (Throwable ignored) { }
+    }
+
+    /** Zittisce subito l'assaggio in corso, se c'è: comincia il libro, o lo chiede il JS. */
+    static void fermaAnteprima() {
+        try {
+            LetturaServicePlugin p = instance;
+            if (p != null && p.anteprima.ferma()) p.zittisci();
+        } catch (Throwable ignored) { }
+    }
+
+    /* Il TTS di servizio tiene legato il motore vocale: dopo un po' che non serve si chiude
+       (al prossimo uso conVoce ne apre un altro). */
+    private static final int VTTS_RIPOSO = 60_000;
+    private final Runnable riposo = this::riposaVoce;
+
+    private void riposaVoce() {
+        android.speech.tts.TextToSpeech t;
+        synchronized (vttsAttesa) {
+            if (vtts == null || vttsAvvio || !vttsAttesa.isEmpty()) return;
+            if (anteprima.viva()) { main.postDelayed(riposo, VTTS_RIPOSO); return; }
+            t = vtts;
+            vtts = null;
+            vttsPronto = false;
+        }
+        try { t.shutdown(); } catch (Throwable ignored) { }
     }
 
     /** Restituisce (e cancella) l'eventuale traccia dell'ultimo crash. */

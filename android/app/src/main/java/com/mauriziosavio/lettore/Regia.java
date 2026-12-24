@@ -411,11 +411,15 @@ final class Regia implements MotoreVoce.Ascolto {
      *  già in coda si sentirà lo stesso, il resto si riproverà quando la coda è vuota. */
     private boolean accoda(boolean svuota) {
         String frase = frasi.get(codaPos);
-        int i = codaPos, da = codaCar, a = frase.length();
+        int i = codaPos, da = codaCar;
+        int a = Brani.fine(frase, da, motore.limite());
+        int poi = Brani.prossimo(frase, a);
+        boolean ultimo = poi >= frase.length();
         long ora = orologio.adesso();
-        Brano b = new Brano("u" + gen + "-" + i + "-" + da, frase.substring(da, a), i, da, true, 0, ora);
+        Brano b = new Brano("u" + gen + "-" + i + "-" + da, frase.substring(da, a), i, da, ultimo, 0, ora);
         if (!motore.parla(b.testo, b.id, svuota)) return false;
         coda.add(b);
+        if (!ultimo) { codaCar = poi; return true; } // tra le parti di una frase nessuna pausa
         codaPos = i + 1;
         codaCar = 0;
         long attesa = pausaDopo(i);
@@ -600,6 +604,7 @@ final class Regia implements MotoreVoce.Ascolto {
     }
 
     private void errore(int codice) {
+        if (motore.delicata() && ripiega()) { riprovaTra(300); return; }
         errori++;
         if (codice == ERRORE_RETE || codice == ERRORE_RETE_LENTA) erroriRete++;
         if (errori >= 3 || erroriRete >= 2) { cambiaVoce(NIENTE_VOCE); return; }
@@ -631,7 +636,7 @@ final class Regia implements MotoreVoce.Ascolto {
            è davvero vuota per il motore: si prosegue col normale avanzamento */
         if (lampoStessa < 4) {
             frasiLampo++;
-            if (frasiLampo >= 3) { // tipico: voce in rete senza connessione
+            if (frasiLampo >= 3 || motore.delicata()) { // tipico: voce in rete senza connessione
                 frasiLampo = 0;
                 ripiega();
             }
@@ -724,7 +729,8 @@ final class Regia implements MotoreVoce.Ascolto {
         }
         blocchi++;
         if (blocchi >= 2) unaPerVolta = true; // motore inaffidabile: niente anticipo
-        if (blocchi >= 3) cambiaVoce(NIENTE_VOCE); // la frase NON si salta: è la voce che non va
+        if (blocchi >= 2 && motore.delicata() && ripiega()) riprovaTra(300);
+        else if (blocchi >= 3) cambiaVoce(NIENTE_VOCE); // la frase NON si salta: è la voce che non va
         else if (blocchi == 1 || !ricrea()) riprovaTra(100);
     }
 }

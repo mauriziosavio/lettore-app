@@ -22,6 +22,8 @@ final class MotoreSistema implements MotoreVoce {
     private Ascolto ascolto;
     private TextToSpeech tts;
     private boolean pronto = false;
+    private volatile String inUso = "";
+    private boolean generativa = false; // la voce in uso è una delle nuove di Google
     private String ripiego = ""; // voce di riserva in uso perché la scelta non parla
     private boolean finito = false; // servizio distrutto: non si crea più nulla
 
@@ -89,7 +91,7 @@ final class MotoreSistema implements MotoreVoce {
     public boolean parla(String testo, String id, boolean svuota) {
         try {
             return tts != null && tts.speak(testo,
-                svuota ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, id) == TextToSpeech.SUCCESS;
+                svuota ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, parametri(generativa), id) == TextToSpeech.SUCCESS;
         } catch (Throwable t) { return false; }
     }
 
@@ -128,37 +130,84 @@ final class MotoreSistema implements MotoreVoce {
         usaVoce();
     }
 
-    /** La voce di riserva se si è ripiegato, altrimenti quella scelta dall'utente. */
+    /** La voce di riserva se si è ripiegato, se no quella scelta dall'utente, se no la
+     *  predefinita ({@link Voci#predefinita}). */
     private void usaVoce() {
+        inUso = "";
+        generativa = false;
         try {
             if (tts == null) return;
-            tts.setLanguage(Locale.ITALIAN); // base di partenza: anche per chi non ha scelto
-            String nome = !ripiego.isEmpty() ? ripiego : scelta();
-            if (!nome.isEmpty()) imposta(nome);
+            tts.setLanguage(Locale.ITALIAN); // base di partenza, anche se l'elenco delle voci è vuoto
+            if (!ripiego.isEmpty() && imposta(ripiego)) return;
+            String scelta = scelta(contesto);
+            if (!scelta.isEmpty() && imposta(scelta)) return;
+            Voci.Voce v = Voci.predefinita(elenco(tts), nomePredefinita(tts));
+            if (v != null) imposta(v.nome);
         } catch (Throwable ignored) { }
     }
 
-    private String scelta() {
-        String n = contesto.getSharedPreferences("lettura", Context.MODE_PRIVATE).getString("voce", "");
+    /** La voce scelta dall'utente ("" = mai scelta). */
+    static String scelta(Context c) {
+        String n = c.getSharedPreferences("lettura", Context.MODE_PRIVATE).getString("voce", "");
         return n != null ? n : "";
     }
 
     private boolean imposta(String nome) {
+        if (!imposta(tts, nome)) return false;
+        inUso = nome;
+        generativa = generativa(tts, nome);
+        return true;
+    }
+
+    /** Applica una voce per nome; false = non c'è, o il motore non la vuole. */
+    static boolean imposta(TextToSpeech t, String nome) {
         try {
-            java.util.Set<Voice> tutte = tts.getVoices();
+            java.util.Set<Voice> tutte = t.getVoices();
             if (tutte != null) for (Voice v : tutte)
-                if (nome.equals(v.getName())) return tts.setVoice(v) == TextToSpeech.SUCCESS;
+                if (nome.equals(v.getName())) return t.setVoice(v) == TextToSpeech.SUCCESS;
         } catch (Throwable ignored) { }
         return false;
     }
+
+    static boolean generativa(TextToSpeech t, String nome) {
+        return new Voci.Voce(nome, "it", 0, 0, false, false, motore(t)).generativa;
+    }
+
+    /** I parametri di un brano: alle voci generative si chiede di non farsi sostituire di nascosto. */
+    static android.os.Bundle parametri(boolean generativa) {
+        if (!generativa) return null;
+        android.os.Bundle b = new android.os.Bundle();
+        b.putString(Voci.SENZA_RIPIEGO_NASCOSTO, "true");
+        return b;
+    }
+
+    private static String motore(TextToSpeech t) {
+        try { return t.getDefaultEngine(); } catch (Throwable e) { return ""; }
+    }
+
+    static String nomePredefinita(TextToSpeech t) {
+        try {
+            Voice v = t.getDefaultVoice();
+            return v != null ? v.getName() : "";
+        } catch (Throwable e) { return ""; }
+    }
+
+    /** Nome della voce con cui si sta leggendo ("" = quella che decide il motore). */
+    String inUso() { return inUso; }
+
+    @Override public boolean delicata() { return generativa; }
+    @Override public int limite() { return generativa ? Voci.LIMITE_GENERATIVE : Voci.LIMITE_CLASSICHE; }
 
     @Override
     public boolean ripiega() {
         try {
             if (tts == null) return false;
-            Voice v = tts.getVoice();
-            String inUso = v != null ? v.getName() : scelta();
-            Voci.Voce altra = Voci.ripiego(elenco(tts), inUso);
+            String muta = inUso;
+            if (muta.isEmpty()) { // la sceglie il motore: chiediamogli quale
+                Voice v = tts.getVoice();
+                if (v != null) muta = v.getName();
+            }
+            Voci.Voce altra = Voci.ripiego(elenco(tts), muta);
             if (altra == null || !imposta(altra.nome)) return false;
             ripiego = altra.nome; // vale anche se il motore viene ricreato
             return true;
@@ -169,13 +218,14 @@ final class MotoreSistema implements MotoreVoce {
     static List<Voci.Voce> elenco(TextToSpeech t) {
         List<Voci.Voce> l = new ArrayList<>();
         java.util.Set<Voice> tutte = null;
+        String motore = motore(t);
         try { tutte = t.getVoices(); } catch (Throwable ignored) { }
         if (tutte != null) for (Voice v : tutte) {
             try {
                 l.add(new Voci.Voce(v.getName(), v.getLocale() != null ? v.getLocale().getLanguage() : "",
                     v.getQuality(), v.getLatency(), v.isNetworkConnectionRequired(),
                     v.getFeatures() != null
-                        && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)));
+                        && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED), motore));
             } catch (Throwable ignored) { }
         }
         return l;

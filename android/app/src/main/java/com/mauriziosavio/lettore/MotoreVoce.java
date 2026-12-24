@@ -39,6 +39,12 @@ interface MotoreVoce {
     /** Consegna un brano; svuota = butta via quello che c'è in coda. false = rifiutato. */
     boolean parla(String testo, String id, boolean svuota);
 
+    /** Quanto può pesare al massimo un brano con la voce in uso (vedi {@link Brani}). */
+    int limite();
+
+    /** true = voce generativa: bella ma capricciosa, al primo errore si passa a una classica. */
+    boolean delicata();
+
     /** Mette in coda un silenzio lungo ms, con gli stessi avvisi di un brano.
      *  false = questo motore non ne è capace. */
     boolean silenzio(long ms, String id);
@@ -49,10 +55,10 @@ interface MotoreVoce {
     /** Butta via l'istanza del motore: la prossima prepara() ne crea una nuova. */
     void chiudi();
 
-    /** Applica la voce scelta dall'utente (se ne ha scelta una), dimenticando il ripiego. */
+    /** Applica la voce scelta dall'utente (o la predefinita), dimenticando il ripiego. */
     void applicaVoce();
 
-    /** Passa alla migliore voce italiana installata sul dispositivo, diversa da quella
+    /** Passa alla migliore voce italiana classica installata sul dispositivo, diversa da quella
      *  in uso. false = non ce n'è un'altra. La scelta dell'utente resta salvata. */
     boolean ripiega();
 }
