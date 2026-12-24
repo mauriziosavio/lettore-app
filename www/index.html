@@ -1404,13 +1404,8 @@ function notaVoci(migliore){ // solo se il meglio che c'è è una voce di base
   /* il guasto si dice se non c'è di meglio da offrire, o se era proprio la voce scelta */
   if(vl.r?.stato==="nondisponibile"&&(!vnUsabile()||vlScelta(voiceName))&&VL_MOTIVI[vl.r.motivo]){
     const senzaMenu=voiceSel.style.display==="none";
-<<<<<<< HEAD
-    t=vl.r.motivo==="guasta"?"Non riesco ad aprire la voce del Lettore. Riavvia l'app e riprova."+(vl.r.eliminabile?" Se non basta, eliminala in «Velocità» e scaricala di nuovo.":"")
-      :senzaMenu?"La voce del Lettore non funziona su questo telefono. "+consiglioVoci():VL_MOTIVI[vl.r.motivo];
-=======
-    t=vl.r.motivo==="guasta"?"Non riesco ad aprire le voci del Lettore. Riavvia l'app e riprova."
+    t=vl.r.motivo==="guasta"?"Non riesco ad aprire le voci del Lettore. Riavvia l'app e riprova."+(vl.r.eliminabile?" Se non basta, eliminale in «Velocità» e scaricale di nuovo.":"")
       :senzaMenu?"Le voci del Lettore non funzionano su questo telefono. "+consiglioVoci():VL_MOTIVI[vl.r.motivo];
->>>>>>> t-testi
   }
   $("voceNota").textContent=t; $("voceNota").hidden=!t;
 }
@@ -1874,14 +1869,9 @@ function vnDisegna(){
   const naturaleInUso=vnNaturale(voiceSel.value)||voiceSel.selectedOptions[0]?.parentElement.label==="Voci naturali"||vlScelta(voiceSel.value);
   if(naturaleInUso&&!caricaVociApp.manca&&(r||lettore))vnTogliConsiglio();
   $("vnConsiglio").hidden=!(google||lettore&&vl.p.motivo!=="telefono")||naturaleInUso||vnConsiglioTolto();
-<<<<<<< HEAD
-  vnScrivi($("vnConsP"),google?"Sono le voci nuove di Google: si scaricano una volta sola.":"È dentro Lettore: si scarica una volta sola.");
+  vnScrivi($("vnConsP"),google?"Sono le voci nuove di Google: dopo il download funzionano senza internet.":"Sono le voci del Lettore: dopo il download funzionano senza internet.");
   $("vl").hidden=!lettore&&!guasta;
   $("vlPeso").hidden=guasta;
-=======
-  vnScrivi($("vnConsP"),google?"Sono le voci nuove di Google: dopo il download funzionano senza internet.":"Sono le voci del Lettore: dopo il download funzionano senza internet.");
-  $("vl").hidden=!lettore;
->>>>>>> t-testi
   if(lettore)vlMostra(google);
   else if(guasta){
     $("vlApri").hidden=true; $("vlCorpo").hidden=false; $("vlLenta").hidden=true;
@@ -5320,13 +5310,8 @@ async function handleFile(file){
     if(!cover){cover=await copertinaGenerata(nome,key);coverGen=true;}
     const b={key,name:nome,pars:ex.pars,numPages:ex.numPages,cover,coverGen,impronta:await improntaFile(file)};
     if(mia!==apertura)return;
-<<<<<<< HEAD
     if(await openBook(b,{announce:true,daFile:true})&&!(await salvaLibro(b,sents.length))&&mia===apertura){
-      toast("Il libro è aperto, ma la memoria del telefono non basta per conservarlo: la prossima volta riaprilo dal file.",6500);
-=======
-    if(await openBook(b,{announce:true,daFile:true})&&!(await cacheBook(b))&&mia===apertura){
       toast("Il libro è aperto, ma non riesco a conservarlo sul dispositivo: la prossima volta riaprilo dal file.",6500);
->>>>>>> t-testi
     }
   }catch(err){
     if(!err||err.name!=="Rinuncia")console.error(err);
