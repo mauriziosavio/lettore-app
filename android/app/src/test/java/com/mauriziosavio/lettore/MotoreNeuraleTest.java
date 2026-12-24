@@ -45,6 +45,7 @@ public class MotoreNeuraleTest extends BancoNeurale {
         motore.parla(B, "b", false);
         finche("tutto sintetizzato", () -> modello.chiesti.size() == 2);
         ascolta((A.length() + B.length()) * 70 + 1500);
+        ascoltaFino("fine:b");
         List<String> senzaParole = new ArrayList<>(eventi);
         senzaParole.removeIf(e -> e.startsWith("parola"));
         assertEquals(List.of("pronto:true", "inizio:a", "fine:a", "inizio:s", "fine:s", "inizio:b", "fine:b"), senzaParole);

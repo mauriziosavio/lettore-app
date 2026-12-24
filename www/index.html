@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="it">
 <!doctype html><html lang="it"><meta charset="utf-8">
-<title>Lettore — leggi ad alta voce PDF e DOCX</title>
+<title>Lettore — ascolta i tuoi libri</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
   /* Literata — carattere da lettura disegnato da TypeTogether per Google Play Libri.
@@ -829,7 +829,7 @@
 <header>
   <div class="wordmark" role="button" tabindex="0" aria-label="Libreria">
     <svg class="ico wmIco" aria-hidden="true"><use href="#i-libreria"/></svg>
-    <span class="wm"><span class="wmT">Lettore<em>.</em></span><span class="ver">18.07.33</span></span>
+    <span class="wm"><span class="wmT">Lettore<em>.</em></span><span class="ver">18.07.34</span></span>
   </div>
   <div id="bookTitle"></div>
 </header>
@@ -5426,7 +5426,7 @@ function segniVoce(s){
   s=s.replace(/["«»“”„‟‹›]+/g,m=>ph("",m));
   if(/[&%°€@+<>\/©®™]/.test(s))s=s.replace(/\s*&\s*/g,m=>ph(" e ",m)).replace(/%/g,m=>ph(" per cento",m)).replace(/€/g,m=>ph("euro",m)).replace(/@/g,m=>ph(" chiocciola ",m))
     .replace(/([A-Za-zÀ-ÿ\uE000-\uF8FF])\/(?=[A-Za-zÀ-ÿ\uE000-\uF8FF])/g,(m,a)=>a+ph(" ","/")).replace(/[°<>©®™+]/g,m=>ph(" ",m));
-  return s.replace(/[*#_|~^•·◦▪▸►★☆✦❖†‡¶§⁂=\\]+/g,m=>ph(" ",m));
+  return s.replace(/[*#_|~^•·◦▪▸►★☆✦❖†‡¶§⁂=\\]+|\/{2,}/g,m=>ph(" ",m)); // anche «// nota»: due barre sono un segno, non una parola
 }
 
 /* ---- ricomposizione: un testo senza spazi doppi, spazi prima della punteggiatura

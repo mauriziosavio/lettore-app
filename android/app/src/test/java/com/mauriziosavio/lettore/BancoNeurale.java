@@ -179,6 +179,13 @@ abstract class BancoNeurale {
         }
     }
 
+    /** Ascolta finché arriva l'avviso. I due fili sono veri: su una macchina carica l'audio può
+     *  arrivare dopo, e un tempo fisso farebbe fallire la prova senza che ci sia un difetto. */
+    void ascoltaFino(String evento) {
+        for (int k = 0; k < 400 && !eventi.contains(evento); k++) ascolta(50);
+        if (!eventi.contains(evento)) throw new AssertionError("mai: " + evento + "\n" + eventi);
+    }
+
     boolean ha(String e) { return eventi.contains(e); }
 
     static short ampiezza(List<Short> l, int da, int a) {
