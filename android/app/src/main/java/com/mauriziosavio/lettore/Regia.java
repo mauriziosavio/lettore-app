@@ -58,8 +58,6 @@ final class Regia implements MotoreVoce.Ascolto {
     private static final int ATTESA_INIZIO = 15_000; // da parla() alla prima notizia
     private static final int ERRORE_SERVIZIO = -4, ERRORE_RETE = -6, ERRORE_RETE_LENTA = -7; // TextToSpeech.ERROR_*
 
-    private static final int ANTICIPO = 2; // frasi pronte oltre a quella che si sente
-
     /** Un pezzo consegnato al motore: una frase (o una sua parte), o un silenzio. */
     private static final class Brano {
         final String id, testo;    // testo null = silenzio
@@ -292,7 +290,9 @@ final class Regia implements MotoreVoce.Ascolto {
         ripiegata = false;
         unaPerVolta = false;
         motore.applicaVoce();
-        if (suona && motore.pronto()) salta(-1, 0, true);
+        /* anche se il motore nuovo non è pronto: quello di prima si è già zittito, e parla()
+           prepara il nuovo e aspetta */
+        if (suona) salta(-1, 0, true);
     }
 
     /** Il servizio muore: da qui in poi non succede più niente. true = stava leggendo. */
@@ -463,7 +463,7 @@ final class Regia implements MotoreVoce.Ascolto {
     }
 
     private void riempi() {
-        while (codaPos < frasi.size() && (unaPerVolta ? codaCar > 0 : codaPos <= pos + ANTICIPO))
+        while (codaPos < frasi.size() && (unaPerVolta ? codaCar > 0 : codaPos <= pos + motore.anticipo()))
             if (!accoda(false)) return;
     }
 

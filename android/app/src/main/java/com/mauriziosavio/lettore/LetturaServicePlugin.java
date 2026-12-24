@@ -26,7 +26,7 @@ import java.util.List;
  * vociNaturali, scaricaVoce, annullaScaricamento, dettagliVoci.
  * Nativo → JS: evento "mediaAction" {azione: pos|stato|fine|parola|voceko|errore, i, playing, chiave}
  * e {azione: "anteprima", stato: "fine"|"errore", nome} quando finisce l'assaggio di una voce;
- * {azione: "scaricamento", id, stato, …} per le voci da scaricare (vedi vociNaturali).
+ * {azione: "scaricamento", id, stato, …} per le voci da scaricare (vedi vociNaturali e voceLettore).
  */
 @CapacitorPlugin(name = "LetturaService")
 public class LetturaServicePlugin extends Plugin {
@@ -122,6 +122,7 @@ public class LetturaServicePlugin extends Plugin {
     protected void handleOnDestroy() {
         anteprima.ferma();
         main.removeCallbacksAndMessages(null);
+        assaggioLettore.chiudi();
         android.speech.tts.TextToSpeech t;
         synchronized (vttsAttesa) {
             pluginDistrutto = true;
@@ -371,7 +372,7 @@ public class LetturaServicePlugin extends Plugin {
      *  needsNetwork, notInstalled, generativa}], scelta, inUso}. "predefinita" è quella che si
      *  usa finché l'utente non sceglie; scelta = quella salvata ("" = mai scelta); inUso =
      *  quella con cui il servizio sta leggendo ("" = spento). Le voci ancora da scaricare
-     *  compaiono solo con {tutte:true}. */
+     *  compaiono solo con {tutte:true}. Quelle dentro l'app, se scaricate, hanno lettore:true. */
     @PluginMethod
     public void voci(PluginCall call) {
         boolean tutte = Boolean.TRUE.equals(call.getBoolean("tutte", false));
@@ -394,6 +395,7 @@ public class LetturaServicePlugin extends Plugin {
                     arr.put(j);
                 }
             } catch (Throwable ignored) { }
+            try { PonteLettore.di(getContext()).aggiungi(arr); } catch (Throwable ignored) { }
             o.put("voci", arr);
             o.put("scelta", MotoreSistema.scelta(getContext()));
             o.put("inUso", ReadingService.voceInUso());
@@ -426,6 +428,42 @@ public class LetturaServicePlugin extends Plugin {
     public void annullaScaricamento(PluginCall call) {
         PonteVoci.di(getContext()).annulla(call.getString("id", ""));
         call.resolve();
+    }
+
+    /** La voce dentro l'app (un modello solo, quattro voci), per i telefoni senza quelle naturali di
+     *  Google o per chi la vuole: {stato:"ok"|"nondisponibile", motivo, peso, occupa (byte da scaricare
+     *  e sul telefono), pacchetto:{id:"lettore-it", etichetta, stato, motivo, percento, scaricati},
+     *  voci:[{id, nome, etichetta, stato, motivo}]}. Gli stati sono quelli di vociNaturali. Motivi per
+     *  cui non c'è: "telefono" (vecchio o con poca memoria), "guasta" (l'app è morta due volte aprendola).
+     *  "scaricabile" con scaricati>0 = era a metà, riprende da lì.
+     *  "avviso" va mostrato PRIMA di scaricare (lo chiede la licenza del modello); con {licenze:true}
+     *  c'è anche "licenze", il testo completo. */
+    @PluginMethod
+    public void voceLettore(PluginCall call) {
+        PonteLettore.di(getContext()).quadro(Boolean.TRUE.equals(call.getBoolean("licenze", false)), call::resolve);
+    }
+
+    /** Risponde subito; il resto con gli eventi {azione:"scaricamento", id:"lettore-it", stato, motivo,
+     *  percento, scaricati}. In corso, motivo "preparo" = controllo e prova sul telefono (non si annulla).
+     *  Fallito = stato "scaricabile" con motivo "rete" | "spazio" | "scaricamento" | "guasta" (qui non
+     *  parla: tolta). Finito = "pronta", con voce = la voce consigliata, motivo "lenta" se il telefono
+     *  fatica, e scelta:true se non ce n'era una e adesso si legge con quella. */
+    @PluginMethod
+    public void scaricaVoceLettore(PluginCall call) {
+        PonteLettore.di(getContext()).scarica();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void annullaVoceLettore(PluginCall call) {
+        PonteLettore.di(getContext()).annulla();
+        call.resolve();
+    }
+
+    /** → {ok}. Libera lo spazio; se si leggeva con lei la lettura continua con la voce di sistema. */
+    @PluginMethod
+    public void eliminaVoceLettore(PluginCall call) {
+        PonteLettore.di(getContext()).elimina(call::resolve);
     }
 
     /** {copia} → {testo, copiato}: versioni e stati grezzi, per chi deve capire cosa non va. */
@@ -478,9 +516,17 @@ public class LetturaServicePlugin extends Plugin {
         notifyListeners("mediaAction", o);
     });
 
+    private final AssaggioLettore assaggioLettore = new AssaggioLettore(main, anteprima);
+
     private void assaggia(String nome, String testo, float rate) {
         final int g = anteprima.nuova(nome);
+        final int lettore = VociLettore.numero(nome);
+        main.post(() -> {
+            if (lettore < 0) assaggioLettore.zitto();
+            else if (anteprima.vale(g)) assaggioLettore.suona(getContext(), g, lettore, testo, rate);
+        });
         main.postDelayed(() -> { if (anteprima.vale(g)) { anteprima.fallita(g); zittisci(); } }, ANTEPRIMA_MAX);
+        if (lettore >= 0) { zittisciSistema(); return; }
         conVoce(() -> {
             if (!anteprima.vale(g)) return; // fermata, o superata, mentre il motore si preparava
             try {
@@ -514,6 +560,11 @@ public class LetturaServicePlugin extends Plugin {
     }
 
     private void zittisci() {
+        main.post(assaggioLettore::zitto);
+        zittisciSistema();
+    }
+
+    private void zittisciSistema() {
         try {
             android.speech.tts.TextToSpeech t = vtts;
             if (t != null) t.stop();

@@ -42,6 +42,9 @@ interface MotoreVoce {
     /** Quanto può pesare al massimo un brano con la voce in uso (vedi {@link Brani}). */
     int limite();
 
+    /** Quante frasi vuole in mano oltre a quella che si sente. */
+    default int anticipo() { return 2; }
+
     /** true = voce generativa: bella ma capricciosa, al primo errore si passa a una classica. */
     boolean delicata();
 

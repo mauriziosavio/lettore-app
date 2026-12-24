@@ -104,7 +104,9 @@ public class ReadingService extends MediaBrowserServiceCompat {
     private MediaSessionCompat session;
     private AudioFocusRequest afr;
     private volatile boolean distrutto = false; // onDestroy avvenuto: niente più lavoro
-    private MotoreSistema motore;
+    private MotoreSistema sistema;
+    private MotoreNeurale neurale; // la voce del Lettore, se scaricata e scelta
+    private MotoreDoppio motore;
     private Regia regia;
 
     private int[] pagine;
@@ -331,8 +333,23 @@ public class ReadingService extends MediaBrowserServiceCompat {
     static String voceInUso() {
         try {
             ReadingService s = instance;
-            return s != null && s.motore != null ? s.motore.inUso() : "";
+            return s != null && s.motore != null ? s.inUso() : "";
         } catch (Throwable ignored) { return ""; }
+    }
+
+    private String inUso() { return motore.neurale() ? VociLettore.nomeDi(neurale.voce()) : sistema.inUso(); }
+
+    /** La voce del Lettore scelta tempo fa è (di nuovo) sul telefono: si riparte con quella. */
+    static void riapplicaVoce() {
+        ReadingService s = instance;
+        if (s != null) s.main.post(s.regia::voceCambiata);
+    }
+
+    /** Android è a corto di memoria: il modello della voce, se non sta leggendo, si ricarica in un secondo. */
+    @Override
+    public void onTrimMemory(int livello) {
+        super.onTrimMemory(livello);
+        try { if (!regia.suona()) neurale.stringi(); } catch (Throwable ignored) { }
     }
 
     /** Stop dal mini-lettore o dal JS: pausa, segnalibro salvato, servizio e notifica chiusi. */
@@ -354,7 +371,9 @@ public class ReadingService extends MediaBrowserServiceCompat {
     @Override
     public void onCreate() {
         super.onCreate();
-        motore = new MotoreSistema(this, main);
+        sistema = new MotoreSistema(this, main);
+        neurale = PonteLettore.di(this).motore(main);
+        motore = new MotoreDoppio(sistema, neurale, PonteLettore.di(this)::vocePerLeggere, neurale::voce);
         regia = new Regia(motore, new Regia.Orologio() {
             @Override public long adesso() { return SystemClock.elapsedRealtime(); }
             @Override public void tra(Runnable r, long ms) { main.postDelayed(r, ms); }
@@ -505,7 +524,7 @@ public class ReadingService extends MediaBrowserServiceCompat {
     private final Regia.Casa casa = new Regia.Casa() {
         @Override public void salva() { ReadingService.this.salva(); }
         @Override public void evento(String azione, int i, boolean suona) {
-            if ("voceko".equals(azione)) LetturaServicePlugin.emitVoceKo(i, suona, motore.inUso());
+            if ("voceko".equals(azione)) LetturaServicePlugin.emitVoceKo(i, suona, inUso());
             else LetturaServicePlugin.emit(azione, i, suona);
         }
         @Override public void aggiorna() { refresh(); }
@@ -1302,7 +1321,8 @@ public class ReadingService extends MediaBrowserServiceCompat {
         try { statFerma(); } catch (Throwable ignored) { }
         // dopo il salvataggio: via tutte le lambda in coda (parla, avanzamenti, timer, guardia)
         try { main.removeCallbacksAndMessages(null); } catch (Throwable ignored) { }
-        try { motore.distruggi(); } catch (Throwable ignored) { }
+        try { sistema.distruggi(); } catch (Throwable ignored) { }
+        try { neurale.chiudi(); } catch (Throwable ignored) { }
         lasciaFocus();
         try { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); } catch (Throwable ignored) { }
         try { if (session != null) { session.setActive(false); session.release(); } } catch (Throwable ignored) { }
